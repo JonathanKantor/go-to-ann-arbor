@@ -116,14 +116,21 @@ export class StadiumSound {
     const u = new SpeechSynthesisUtterance(words);
     u.voice = this.pickVoice(synth);
     u.lang = 'en-US';
-    u.rate = 1.02; u.pitch = 0.85; u.volume = 1;
+    u.rate = 1; u.pitch = 1; u.volume = 1;
     synth.speak(u);
   }
+  // The most human-sounding American voice there is: a natural one the player's installed (macOS's Premium and
+  // Enhanced voices, Windows' Natural ones), then Chrome's own Google US English, then Samantha; never the novelty
+  // voices (Fred, Zarvox, Bubbles and the rest), which are as robotic as they come
   pickVoice(synth) {
     if (this.voice) return this.voice;
-    const voices = synth.getVoices().filter((v) => /^en[-_]US/i.test(v.lang));
-    // a deeper voice if there is one, like a stadium's announcer
-    this.voice = voices.find((v) => /Daniel|Alex|Fred|Aaron|Arthur|Google US English|Male/i.test(v.name)) || voices[0] || null;
+    const all = synth.getVoices();
+    if (!all.length) return null; // (Chrome lists them a moment after the page opens: asked again next time)
+    const NOVELTY = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Wobble|Fred|Good News|Jester|Junior|Kathy|Organ|Superstar|Ralph|Trinoids|Whisper|Zarvox|Grandma|Grandpa|Rocko|Flo|Sandy|Shelley|Eddy|Reed)\b/i;
+    const us = all.filter((v) => /^en[-_]US/i.test(v.lang) && !NOVELTY.test(v.name));
+    const rank = (v) => (/Premium|Enhanced|Natural|Neural/i.test(v.name) ? 0 : /Google US English/i.test(v.name) ? 1 : /Samantha/i.test(v.name) ? 2 : 3);
+    this.voice = us.sort((a, b) => rank(a) - rank(b))[0] || all.find((v) => /^en/i.test(v.lang)) || null;
+    if (this.voice) log(`[game day] the announcer's voice: ${this.voice.name}`);
     return this.voice;
   }
   quiet() { globalThis.speechSynthesis?.cancel(); }

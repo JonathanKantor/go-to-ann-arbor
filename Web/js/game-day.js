@@ -170,7 +170,7 @@ export class GameDay {
       const t = performance.now();
       this.fans = new StadiumCrowd({ seatAt: (x, z) => this.cm.getGroundHeight(x, z, 'person'), away: AWAY[this.s.id],
         // (the player's seat, and the rows up behind it where the camera looks over their shoulder: seatCam)
-        keepClear: (x, z) => x > SEAT.x - 4.4 && x < SEAT.x + 0.7 && z > SEAT.z - 1.4 && z < SEAT.z + 2.4 });
+        keepClear: (x, z) => x > SEAT.x - 7 && x < SEAT.x + 0.7 && z > SEAT.z - 2.2 && z < SEAT.z + 2.2 });
       this.group.add(this.fans.mesh);
       this.players = new FieldPlay({ away: AWAY[this.s.id] });
       this.group.add(this.players.mesh);
@@ -737,6 +737,9 @@ export class GameDay {
     src.x = mid.x; src.y = mid.y + 1.6; src.z = mid.z;
     const audio = this.audio?.(), ctx = audio?.context;
     if (!ctx || ctx.state !== 'running') return;
+    // (and not once the player's at the stadium: quiet from 45 m off the gate, and inside)
+    const me = this.person.position;
+    if (Math.hypot(me.x - GATE.x, me.z - GATE.z) < 45 || carSurface(me.x, me.z) !== null) { if (!b.quiet) { audio.silence(src); b.quiet = true; } return; }
     // (the next pass as this one's last notes ring: what the pool still holds, as a teleport can drop it)
     // (and The Victors as soon as its recording's in, in place of the march: game-day-band.js)
     if (this.bandRec === false && audio.bandRecorded) audio.silence(src);
@@ -856,16 +859,16 @@ export class GameDay {
     this.person.quest = { pose: this.sitPose };
     this.seatCam ??= (dt, pos, look) => {
       if (this.s?.step !== 'watch') return false;
-      const p = this.person.position;
-      pos.set(p.x - 3.2, p.y + 3.3, p.z + 0.9);
-      look.set(STADIUM.cx, p.y - 6, STADIUM.cz);
+      // back up the stands from the player, a little to one side, so they're in the view's lower middle, the field past
+      const p = this.person.position, dx = p.x - STADIUM.cx, dz = p.z - STADIUM.cz, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
+      pos.set(p.x + ux * 5.6 - uz * 1.1, p.y + 3.4, p.z + uz * 5.6 + ux * 1.1);
+      look.set(p.x - ux * 22, p.y - 4, p.z - uz * 22);
       return 3;
     };
     this.cameraSystem.override = this.seatCam;
     this.beatIn = 5;
     this.go('watch');
-    // the band takes the field with The Victors, and the announcer's welcome
-    this.playVictors(0, 28);
+    // the announcer's welcome
     const g = this.game;
     setTimeout(() => { if (this.s?.step === 'watch') this.stadium?.say(`Welcome to Michigan Stadium, the Big House! Today, the Michigan Wolverines take on ${g.rank ? `the number ${g.rank} ranked ` : 'the '}${g.name} ${MASCOT[g.id] ?? ''}. Kickoff is moments away. Let's hear it, Michigan fans!`, true); }, 2500);
     this.mapSystem.waypoint = null;
@@ -1084,8 +1087,8 @@ export class GameDay {
     this.beat = null; this.beatEl.classList.remove('show');
     const st = standing(this.game, HALF);
     this.open('Halftime', `Michigan ${st.us}, ${this.game.name} ${st.them}. Watch the second half from your seat, or beat the crowd to South U?`,
-      [['Stay for the second half', () => this.playVictors(0, 45)], ['Head to the bars', () => this.leaveStadium()]]);
-    this.stadium?.say(`That's the end of the first half. At the half: Michigan ${st.us}, ${this.game.name} ${st.them}. Stay in your seats for the Michigan Marching Band!`, true);
+      [['Stay for the second half'], ['Head to the bars', () => this.leaveStadium()]]);
+    this.stadium?.say(`That's the end of the first half. At the half: Michigan ${st.us}, ${this.game.name} ${st.them}.`, true);
   }
   finalWhistle() {
     this.beat = null; this.beatEl.classList.remove('show');
@@ -1093,18 +1096,9 @@ export class GameDay {
     this.person.quest = { pose: won(this.game) ? CHEER : this.sitPose ?? STAND };
     if (won(this.game)) this.cheerT = 12;
     this.notice(`${won(this.game) ? 'MICHIGAN WINS!' : 'Final.'} Michigan ${st.us}, ${this.game.name} ${st.them}`, 5);
-    if (won(this.game)) { this.stadium?.cheer(12); this.playVictors(0, 40); } else this.stadium?.groan(4);
+    if (won(this.game)) this.stadium?.cheer(12); else this.stadium?.groan(4);
     this.stadium?.say(won(this.game) ? `That's the ball game! Your final score: Michigan ${st.us}, ${this.game.name} ${st.them}. The Wolverines win! Hail to the victors!`
       : `That's the ball game. Your final score: ${this.game.name} ${st.them}, Michigan ${st.us}. Thank you for coming to the Big House. Drive safely.`, true);
-  }
-
-  // The Victors from the band's seats in the south end (game-day-band.js), from `offset` s for `duration` s
-  playVictors(offset, duration) {
-    const a = this.audio?.();
-    if (!a) return;
-    const at = (this.standBand ??= (() => { const [rIn, rOut] = radiiAt(Math.PI / 2), r = (rIn + rOut) / 2; return { x: STADIUM.cx, y: this.cm.getGroundHeight(STADIUM.cx, STADIUM.cz + r, 'person') + 1.5, z: STADIUM.cz + r }; })());
-    a.silence(at);
-    a.band(at, { offset, duration });
   }
 
   // the announcer on a play run on the field (game-day-field.js: made up, as the real game's are only its scores),
@@ -1122,11 +1116,11 @@ export class GameDay {
     else if (!r.mich && r.punt) this.stadium?.cheer(2.5);
   }
 
-  // the announcer on a real score (game-day-games.js), the crowd, and the band after Michigan's
+  // the announcer on a real score (game-day-games.js), and the crowd
   callScore(st, points, us) {
     const g = this.game, kind = points >= 6 ? 'Touchdown' : points === 3 ? 'Field goal' : points === 2 ? 'Safety' : 'And the extra point is good';
     this.stadium?.say(`${kind}, ${us ? 'Michigan' : g.name}! ${st.last.what}. The score: Michigan ${st.us}, ${g.name} ${st.them}.`, true);
-    if (us) { this.stadium?.cheer(7); this.playVictors(0, 22); } else this.stadium?.groan(4);
+    if (us) this.stadium?.cheer(7); else this.stadium?.groan(4);
     this.players?.scored(us);
   }
 
