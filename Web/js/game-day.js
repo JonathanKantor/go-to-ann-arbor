@@ -6,6 +6,7 @@ import { STADIUM, radiiAt, carSurface, CONCOURSE } from './stadium-shape.js';
 import { PersonCrowd, PersonRig, PERSON_STYLE } from './pedestrians.js';
 import { findRoute } from './city-map.js';
 import { cityUniforms } from './tsl-materials.js';
+import { StadiumCrowd, AWAY } from './game-day-crowd.js';
 import { GAMES, HALF, timeline, standing, won } from './game-day-games.js';
 
 // Game Day: a football Saturday, played as a quest (class GameDay, made in main.js). The toolbar's Game Day list picks
@@ -128,13 +129,14 @@ export class GameDay {
   }
 
   // the sky and the season of that Saturday
-  // (and no snow on the ground for a fall Saturday: what lies today is snow-cover.js's, given back after)
+  // (and no snow on the ground: a football Saturday's grounds are cleared, and what lies today, snow-cover.js's, is
+  // given back after)
   dress() {
     this.season(this.game.date);
     this.selectTime(this.game.sky);
     const snow = cityUniforms.uSnow;
     if (this.snow == null) this.snow = snow.value;
-    snow.value = this.game.date < '2026-11-15' ? 0 : this.snow;
+    snow.value = 0;
   }
 
   wakeUp() {
@@ -152,7 +154,21 @@ export class GameDay {
     this.say();
     this.keep();
     this.onChange?.();
+    this.fill();
     log(`[game day] ${step}`);
+  }
+
+  // the Big House's crowd (game-day-crowd.js), there from the march to the gate until the player's gone from it
+  fill() {
+    const there = ['gate', 'seat', 'watch'].includes(this.s?.step);
+    if (there && !this.fans) {
+      const t = performance.now();
+      this.fans = new StadiumCrowd({ seatAt: (x, z) => this.cm.getGroundHeight(x, z, 'person'), away: AWAY[this.s.id],
+        // (the player's seat, and the rows up behind it where the camera looks over their shoulder: seatCam)
+        keepClear: (x, z) => x > SEAT.x - 4.4 && x < SEAT.x + 0.7 && z > SEAT.z - 1.4 && z < SEAT.z + 2.4 });
+      this.group.add(this.fans.mesh);
+      log(`[game day] ${this.fans.count} fans in the Big House (${Math.round(performance.now() - t)} ms)`);
+    } else if (!there && this.fans) { this.fans.dispose(); this.fans = null; }
   }
 
   // where this step is
@@ -212,6 +228,7 @@ export class GameDay {
     this.s = null;
     this.mapSystem.waypoint = null;
     this.clearScene();
+    this.fill();
     this.bug.classList.remove('show');
     this.beatEl.classList.remove('show');
     this.say();
@@ -954,6 +971,7 @@ export class GameDay {
       const us = st.last.who === 'M';
       this.notice(`${us ? 'Michigan' : g.name}! ${st.last.what}`, 3.5);
       if (us && watching) this.beatIn = 1.2;
+      if (us) this.cheerT = 4;
     }
     this.points = points;
     if (st.over && inBar && !this.over) { this.over = true; this.say(); this.notice(won(g) ? 'MICHIGAN WINS! The bar erupts!' : 'That\'s the game.', 4); }
@@ -969,6 +987,9 @@ export class GameDay {
       // the wave once a quarter or so, else three Hails
       this.beatN = (this.beatN ?? 0) + 1;
       this.beat = this.beatN % 4 === 0 ? { words: 'HERE COMES THE WAVE', dur: 2.6, left: 1, t: 0 } : { words: 'HAIL!', dur: 1.1, left: 3, t: 0 };
+      // the stands with it: the wave on its way round to the player, or the Hails
+      if (this.beat.left === 1) this.fans?.startWave(Math.atan2(p.position.z - STADIUM.cz, p.position.x - STADIUM.cx));
+      else this.cheerT = Math.max(this.cheerT ?? 0, 3.4);
     }
     const b = this.beat;
     b.t += dt;
@@ -997,6 +1018,7 @@ export class GameDay {
     this.beat = null; this.beatEl.classList.remove('show');
     const st = standing(this.game, 1e9);
     this.person.quest = { pose: won(this.game) ? CHEER : this.sitPose ?? STAND };
+    if (won(this.game)) this.cheerT = 12;
     this.notice(`${won(this.game) ? 'MICHIGAN WINS!' : 'Final.'} Michigan ${st.us}, ${this.game.name} ${st.them}`, 5);
   }
 
@@ -1012,7 +1034,7 @@ export class GameDay {
     if (!s) { if (this.pin.visible) this.pin.visible = false; if (this.npcs.length) this.npcs = []; if (this.crowdShown) { this.drawPeople(dt); this.crowdShown = false; } return; }
     this.crowdShown = true;
     // (snow that came in from today's weather after the quest dressed the day: off a fall Saturday too)
-    if (this.snow != null && cityUniforms.uSnow.value > 0 && this.game.date < '2026-11-15') { this.snow = cityUniforms.uSnow.value; cityUniforms.uSnow.value = 0; }
+    if (this.snow != null && cityUniforms.uSnow.value > 0) { this.snow = cityUniforms.uSnow.value; cityUniforms.uSnow.value = 0; }
     // the band's march made ahead, a little at a time, once there's sound
     const audio = this.audio?.();
     if (audio?.context && this.warmed !== audio.context) { this.warmed = audio.context; audio.warmBand(); }
@@ -1054,6 +1076,7 @@ export class GameDay {
     this.gameFrame(dt, press);
     if (!this.s) return;
     if (this.band) this.bandFrame(dt);
+    if (this.fans) { this.cheerT = Math.max(0, (this.cheerT ?? 0) - dt); this.fans.update(dt, elapsed, this.cheerT > 0 ? 1 : 0.06); }
     this.drawPeople(dt);
     // a maize pin over where to go
     const at = s.step === 'tailgate' && !far(TAILGATE, 35) ? this.tailgateNext() : this.target();
@@ -1111,6 +1134,7 @@ export class GameDay {
     this.person.quest = null;
     if (this.cameraSystem.override === this.seatCam || this.cameraSystem.override === this.roomCam) this.cameraSystem.override = null;
     this.clearScene();
+    this.fans?.dispose(); this.fans = null;
     this.group.removeFromParent();
     document.body.classList.remove('game-day-talking');
     for (const e of [this.card, this.bug, this.beatEl, this.talkEl]) e.remove();

@@ -9,7 +9,7 @@ import { making, finish, makeAhead } from './audio-synthesis.js';
 const TAU = Math.PI * 2;
 const RATE = 22050;
 // [ref distance, range] (m) for audio-system.js: a band carries down a street
-const BAND_REACH = { band: [22, 420] };
+const BAND_REACH = { band: [45, 650] };
 const BEAT = 60 / 132, BEATS = 32, LOOP = BEAT * BEATS;
 
 function randomSource(seed) {
@@ -109,7 +109,7 @@ function warmBand(ctx) { makeAhead([job(ctx)]); }
 function playBand(ctx, output, { volume = 1 } = {}) {
   const buffer = finish(job(ctx));
   const gain = ctx.createGain();
-  gain.gain.value = 0.9 * volume;
+  gain.gain.value = 2.6 * volume;
   gain.connect(output);
   const source = ctx.createBufferSource();
   source.buffer = buffer;
