@@ -7,6 +7,9 @@ import { PersonCrowd, PersonRig, PERSON_STYLE } from './pedestrians.js';
 import { findRoute } from './city-map.js';
 import { cityUniforms } from './tsl-materials.js';
 import { StadiumCrowd, AWAY } from './game-day-crowd.js';
+import { FieldPlay } from './game-day-field.js';
+import { StadiumSound } from './game-day-stadium-sound.js';
+import { stadiumGround } from './terrain.js';
 import { GAMES, HALF, timeline, standing, won } from './game-day-games.js';
 
 // Game Day: a football Saturday, played as a quest (class GameDay, made in main.js). The toolbar's Game Day list picks
@@ -20,6 +23,8 @@ import { GAMES, HALF, timeline, standing, won } from './game-day-games.js';
 const ROOM_UP = 160;
 const D2R = Math.PI / 180;
 const MAIZE = 0xffcb05, BLUE = 0x00274c;
+// what the announcer calls the visitors
+const MASCOT = { wmu: 'Broncos', oklahoma: 'Sooners', utep: 'Miners', iowa: 'Hawkeyes', pennstate: 'Nittany Lions', indiana: 'Hoosiers', msu: 'Spartans', ucla: 'Bruins' };
 const out = (x, z, deg, d = 3) => ({ x: x + Math.sin(deg * D2R) * d, z: z + Math.cos(deg * D2R) * d, h: deg * D2R });
 
 const HOME = { x: 725, z: -520, h: Math.PI / 2 };
@@ -167,8 +172,65 @@ export class GameDay {
         // (the player's seat, and the rows up behind it where the camera looks over their shoulder: seatCam)
         keepClear: (x, z) => x > SEAT.x - 4.4 && x < SEAT.x + 0.7 && z > SEAT.z - 1.4 && z < SEAT.z + 2.4 });
       this.group.add(this.fans.mesh);
+      this.players = new FieldPlay({ away: AWAY[this.s.id] });
+      this.group.add(this.players.mesh);
+      this.players.onPlay = (r) => this.callPlay(r);
+      this.stadium = new StadiumSound(() => this.audio?.());
+      this.makeBoards();
       log(`[game day] ${this.fans.count} fans in the Big House (${Math.round(performance.now() - t)} ms)`);
-    } else if (!there && this.fans) { this.fans.dispose(); this.fans = null; }
+    } else if (!there && this.fans) this.empty();
+  }
+  empty() {
+    if (!this.fans) return;
+    this.fans.dispose(); this.fans = null;
+    this.players.dispose(); this.players = null;
+    this.stadium.dispose(); this.stadium = null;
+    for (const b of this.boards.meshes) { b.removeFromParent(); b.geometry.dispose(); }
+    this.boards.material.dispose(); this.boards.texture.dispose();
+    this.boards = null;
+  }
+
+  // The video boards at each end (landmarks.js): the game's score on them, in front of their GO BLUE
+  makeBoards() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1240; canvas.height = 400;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const material = new THREE.MeshBasicNodeMaterial({ map: texture });
+    const G = stadiumGround(), meshes = [];
+    for (const s of [-1, 1]) {
+      const bz = STADIUM.cz + s * (radiiAt(s < 0 ? -Math.PI / 2 : Math.PI / 2)[1] - 2);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(31, 10), material);
+      m.position.set(STADIUM.cx, G + 23.5, bz - s * 1.12);
+      if (s > 0) m.rotation.y = Math.PI;
+      this.group.add(m);
+      meshes.push(m);
+    }
+    this.boards = { canvas, texture, material, meshes, shown: '' };
+    this.drawBoards(standing(this.game, this.s.t));
+  }
+  drawBoards(st) {
+    const b = this.boards, g = this.game, s = this.s;
+    const label = s.step !== 'watch' ? `Kickoff ${g.at}` : s.t === HALF ? 'Halftime' : st.label;
+    const key = `${st.us}|${st.them}|${label}|${st.last?.what ?? ''}`;
+    if (!b || b.shown === key) return;
+    b.shown = key;
+    const c = b.canvas.getContext('2d');
+    c.fillStyle = '#001a33'; c.fillRect(0, 0, 1240, 400);
+    c.fillStyle = '#00274c'; c.fillRect(30, 30, 575, 250);
+    c.fillStyle = '#2b2f36'; c.fillRect(635, 30, 575, 250);
+    c.strokeStyle = '#ffcb05'; c.lineWidth = 8; c.strokeRect(30, 30, 575, 250);
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = '800 64px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    c.fillStyle = '#ffcb05'; c.fillText('MICHIGAN', 317, 85, 540);
+    c.fillStyle = '#ffffff'; c.fillText(g.name.toUpperCase(), 922, 85, 540);
+    c.font = '900 150px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    c.fillStyle = '#ffcb05'; c.fillText(String(st.us), 317, 200);
+    c.fillStyle = '#ffffff'; c.fillText(String(st.them), 922, 200);
+    c.font = '700 54px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    c.fillStyle = '#ffffff'; c.fillText(label, 620, 325, 1180);
+    if (st.last && s.step === 'watch') { c.font = '500 30px "Helvetica Neue", Helvetica, Arial, sans-serif'; c.fillStyle = '#c9d3df'; c.fillText(st.last.what, 620, 375, 1180); }
+    b.texture.needsUpdate = true;
   }
 
   // where this step is
@@ -536,6 +598,7 @@ export class GameDay {
   clearScene() {
     this.npcs = this.room ? this.npcs : [];
     if (this.band) this.audio?.()?.silence(this.bandSound);
+    this.bandRec = undefined;
     this.band = null;
     this.person.questSolids = null;
     if (this.set) { this.set.mesh.removeFromParent(); this.set.mesh.geometry.dispose(); if (this.set.bag) this.set.bag.removeFromParent(); this.set = null; }
@@ -675,8 +738,10 @@ export class GameDay {
     const audio = this.audio?.(), ctx = audio?.context;
     if (!ctx || ctx.state !== 'running') return;
     // (the next pass as this one's last notes ring: what the pool still holds, as a teleport can drop it)
-    if ((this.bandTry = Math.max(0, (this.bandTry ?? 0) - dt)) > 0 || ctx.currentTime < audio.soundingUntil(src) - 0.27) return;
-    if (!audio.band(src)) this.bandTry = 0.5;
+    // (and The Victors as soon as its recording's in, in place of the march: game-day-band.js)
+    if (this.bandRec === false && audio.bandRecorded) audio.silence(src);
+    else if ((this.bandTry = Math.max(0, (this.bandTry ?? 0) - dt)) > 0 || ctx.currentTime < audio.soundingUntil(src) - 0.27) return;
+    if (audio.band(src)) this.bandRec = audio.bandRecorded; else this.bandTry = 0.5;
   }
 
   drawPeople(dt) {
@@ -792,13 +857,17 @@ export class GameDay {
     this.seatCam ??= (dt, pos, look) => {
       if (this.s?.step !== 'watch') return false;
       const p = this.person.position;
-      pos.set(p.x - 3.2, p.y + 2.6, p.z + 0.9);
+      pos.set(p.x - 3.2, p.y + 3.3, p.z + 0.9);
       look.set(STADIUM.cx, p.y - 6, STADIUM.cz);
       return 3;
     };
     this.cameraSystem.override = this.seatCam;
     this.beatIn = 5;
     this.go('watch');
+    // the band takes the field with The Victors, and the announcer's welcome
+    this.playVictors(0, 28);
+    const g = this.game;
+    setTimeout(() => { if (this.s?.step === 'watch') this.stadium?.say(`Welcome to Michigan Stadium, the Big House! Today, the Michigan Wolverines take on ${g.rank ? `the number ${g.rank} ranked ` : 'the '}${g.name} ${MASCOT[g.id] ?? ''}. Kickoff is moments away. Let's hear it, Michigan fans!`, true); }, 2500);
     this.mapSystem.waypoint = null;
     this.notice(`Kickoff! Michigan vs. ${this.game.rank ? `No. ${this.game.rank} ` : ''}${this.game.name}`, 3);
   }
@@ -959,6 +1028,7 @@ export class GameDay {
     }
     const st = standing(g, s.t);
     this.drawTv(st);
+    this.drawBoards(st);
     const key = `${st.us}|${st.them}|${st.label}`;
     if (this.bugShown !== key) {
       this.bugShown = key;
@@ -972,6 +1042,7 @@ export class GameDay {
       this.notice(`${us ? 'Michigan' : g.name}! ${st.last.what}`, 3.5);
       if (us && watching) this.beatIn = 1.2;
       if (us) this.cheerT = 4;
+      if (watching) this.callScore(st, points - this.points, us);
     }
     this.points = points;
     if (st.over && inBar && !this.over) { this.over = true; this.say(); this.notice(won(g) ? 'MICHIGAN WINS! The bar erupts!' : 'That\'s the game.', 4); }
@@ -989,7 +1060,8 @@ export class GameDay {
       this.beat = this.beatN % 4 === 0 ? { words: 'HERE COMES THE WAVE', dur: 2.6, left: 1, t: 0 } : { words: 'HAIL!', dur: 1.1, left: 3, t: 0 };
       // the stands with it: the wave on its way round to the player, or the Hails
       if (this.beat.left === 1) this.fans?.startWave(Math.atan2(p.position.z - STADIUM.cz, p.position.x - STADIUM.cx));
-      else this.cheerT = Math.max(this.cheerT ?? 0, 3.4);
+      else { this.cheerT = Math.max(this.cheerT ?? 0, 3.4); this.stadium?.hails(this.beat.dur * 0.85, this.beat.dur * 1.05); }
+      if (this.beat.left === 1) this.stadium?.cheer(5);
     }
     const b = this.beat;
     b.t += dt;
@@ -1012,7 +1084,8 @@ export class GameDay {
     this.beat = null; this.beatEl.classList.remove('show');
     const st = standing(this.game, HALF);
     this.open('Halftime', `Michigan ${st.us}, ${this.game.name} ${st.them}. Watch the second half from your seat, or beat the crowd to South U?`,
-      [['Stay for the second half'], ['Head to the bars', () => this.leaveStadium()]]);
+      [['Stay for the second half', () => this.playVictors(0, 45)], ['Head to the bars', () => this.leaveStadium()]]);
+    this.stadium?.say(`That's the end of the first half. At the half: Michigan ${st.us}, ${this.game.name} ${st.them}. Stay in your seats for the Michigan Marching Band!`, true);
   }
   finalWhistle() {
     this.beat = null; this.beatEl.classList.remove('show');
@@ -1020,6 +1093,41 @@ export class GameDay {
     this.person.quest = { pose: won(this.game) ? CHEER : this.sitPose ?? STAND };
     if (won(this.game)) this.cheerT = 12;
     this.notice(`${won(this.game) ? 'MICHIGAN WINS!' : 'Final.'} Michigan ${st.us}, ${this.game.name} ${st.them}`, 5);
+    if (won(this.game)) { this.stadium?.cheer(12); this.playVictors(0, 40); } else this.stadium?.groan(4);
+    this.stadium?.say(won(this.game) ? `That's the ball game! Your final score: Michigan ${st.us}, ${this.game.name} ${st.them}. The Wolverines win! Hail to the victors!`
+      : `That's the ball game. Your final score: ${this.game.name} ${st.them}, Michigan ${st.us}. Thank you for coming to the Big House. Drive safely.`, true);
+  }
+
+  // The Victors from the band's seats in the south end (game-day-band.js), from `offset` s for `duration` s
+  playVictors(offset, duration) {
+    const a = this.audio?.();
+    if (!a) return;
+    const at = (this.standBand ??= (() => { const [rIn, rOut] = radiiAt(Math.PI / 2), r = (rIn + rOut) / 2; return { x: STADIUM.cx, y: this.cm.getGroundHeight(STADIUM.cx, STADIUM.cz + r, 'person') + 1.5, z: STADIUM.cz + r }; })());
+    a.silence(at);
+    a.band(at, { offset, duration });
+  }
+
+  // the announcer on a play run on the field (game-day-field.js: made up, as the real game's are only its scores),
+  // and the crowd with it
+  callPlay(r) {
+    if (this.s?.step !== 'watch' || this.talk) return;
+    const g = this.game, team = r.mich ? 'Michigan' : g.name, n = Math.abs(r.gain), yd = n === 1 ? 'yard' : 'yards';
+    const what = r.pass && r.gain === 0 ? `${team}'s pass falls incomplete.`
+      : `${team} ${r.pass ? 'completes the pass' : 'runs it'} ${r.gain > 0 ? `for ${n} ${yd}` : r.gain === 0 ? 'for no gain' : `for a loss of ${n}`}.`;
+    const ORD = ['', 'First', 'Second', 'Third', 'Fourth'];
+    const then = r.punt ? `${team} will punt.` : r.first ? `That's a Michigan first down!`.replace('Michigan', team) : `${ORD[r.down]} down and ${r.toGo}.`;
+    this.stadium?.say(`${what} ${then}`);
+    if (r.mich && (r.first || r.gain >= 10)) this.stadium?.cheer(2.5);
+    else if (!r.mich && r.first) this.stadium?.groan(2);
+    else if (!r.mich && r.punt) this.stadium?.cheer(2.5);
+  }
+
+  // the announcer on a real score (game-day-games.js), the crowd, and the band after Michigan's
+  callScore(st, points, us) {
+    const g = this.game, kind = points >= 6 ? 'Touchdown' : points === 3 ? 'Field goal' : points === 2 ? 'Safety' : 'And the extra point is good';
+    this.stadium?.say(`${kind}, ${us ? 'Michigan' : g.name}! ${st.last.what}. The score: Michigan ${st.us}, ${g.name} ${st.them}.`, true);
+    if (us) { this.stadium?.cheer(7); this.playVictors(0, 22); } else this.stadium?.groan(4);
+    this.players?.scored(us);
   }
 
   // ------------------------------------------------------------------------------------------------------------------
@@ -1076,7 +1184,16 @@ export class GameDay {
     this.gameFrame(dt, press);
     if (!this.s) return;
     if (this.band) this.bandFrame(dt);
-    if (this.fans) { this.cheerT = Math.max(0, (this.cheerT ?? 0) - dt); this.fans.update(dt, elapsed, this.cheerT > 0 ? 1 : 0.06); }
+    if (this.fans) {
+      this.cheerT = Math.max(0, (this.cheerT ?? 0) - dt);
+      this.fans.update(dt, elapsed, this.cheerT > 0 ? 1 : 0.06);
+      // football on the field while the clock runs (not before kickoff, at halftime or after the final whistle)
+      const end = timeline(this.game).end;
+      this.players.update(dt, elapsed, s.step === 'watch' && !this.talk && s.t > 0 && s.t < end);
+      // the crowd heard from the stands, or muffled from outside the walls; louder on defense
+      const inBowl = carSurface(p.position.x, p.position.z) !== null;
+      this.stadium.update(dt, inBowl ? 'seat' : s.step === 'gate' ? 'near' : null, s.step === 'watch' && !this.players.mich && s.t < end);
+    }
     this.drawPeople(dt);
     // a maize pin over where to go
     const at = s.step === 'tailgate' && !far(TAILGATE, 35) ? this.tailgateNext() : this.target();
@@ -1134,7 +1251,7 @@ export class GameDay {
     this.person.quest = null;
     if (this.cameraSystem.override === this.seatCam || this.cameraSystem.override === this.roomCam) this.cameraSystem.override = null;
     this.clearScene();
-    this.fans?.dispose(); this.fans = null;
+    this.empty();
     this.group.removeFromParent();
     document.body.classList.remove('game-day-talking');
     for (const e of [this.card, this.bug, this.beatEl, this.talkEl]) e.remove();

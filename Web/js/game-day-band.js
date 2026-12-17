@@ -1,10 +1,11 @@
+import { log } from '../lamp-game.js';
 import { making, finish, makeAhead } from './audio-synthesis.js';
 
 // Game Day's marching band (game-day.js), heard as it marches from Revelli Hall to the Big House: a drumline's
 // cadence (snares, tenors, the bass drums split across their pitches, cymbals on the downbeats) under brass playing a
-// march, eight bars of 2/4 twice over at 132 beats a minute, made in code as Burton Tower's bells are (burton-bells.js).
-// The tune is the game's own, not a fight song. One event voice in the audio system's pool (audio-system.js emit
-// 'band'), played a pass at a time and followed as the band moves.
+// march, eight bars of 2/4 twice over at 132 beats a minute, made in code as Burton Tower's bells are (burton-bells.js),
+// played until the band's recording of The Victors (below) is in. One event voice in the audio system's pool
+// (audio-system.js emit 'band'), played a pass at a time and followed as the band moves.
 
 const TAU = Math.PI * 2;
 const RATE = 22050;
@@ -102,23 +103,43 @@ function* bandMaking(ctx) {
 }
 const made = new WeakMap();
 const job = (ctx) => { let j = made.get(ctx); if (!j) made.set(ctx, j = making(bandMaking(ctx))); return j; };
-// made a little at a time once there's sound, before the band's first heard (game-day.js)
-function warmBand(ctx) { makeAhead([job(ctx)]); }
 
-// One pass of the march; an event voice ({ endTime, dispose }) for the audio system's pool
-function playBand(ctx, output, { volume = 1 } = {}) {
-  const buffer = finish(job(ctx));
+// "The Victors" as the University of Michigan Band played it on a Victor record in 1925 (public domain: Web/assets/
+// audio/CREDITS.md), loaded once there's sound; the march above plays until it's in, or if it can't be had
+const VICTORS_URL = new URL('../assets/audio/the-victors-1925.wav', import.meta.url);
+const victors = new WeakMap();
+function loadVictors(ctx) {
+  if (victors.has(ctx)) return;
+  victors.set(ctx, null);
+  fetch(VICTORS_URL).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+    .then((data) => ctx.decodeAudioData(data))
+    .then((buffer) => { victors.set(ctx, buffer); log(`[band] The Victors (1925), ${buffer.duration.toFixed(0)} s`); })
+    .catch((e) => log(`[band] no recording of The Victors (${e.message}): the march plays`));
+}
+// whether the recording's in (the band, still on the march, takes it up then: game-day.js)
+function bandRecorded(ctx) { return !!victors.get(ctx); }
+// made a little at a time once there's sound, before the band's first heard (game-day.js)
+function warmBand(ctx) { makeAhead([job(ctx)]); loadVictors(ctx); }
+
+// The Victors (or the march till it's in), from `offset` s for `duration` s (all of it by default); an event voice
+// ({ endTime, dispose }) for the audio system's pool
+function playBand(ctx, output, { volume = 1, offset = 0, duration } = {}) {
+  const recording = victors.get(ctx);
+  const buffer = recording ?? finish(job(ctx));
   const gain = ctx.createGain();
-  gain.gain.value = 2.6 * volume;
+  gain.gain.value = (recording ? 2.2 : 2.6) * volume;
   gain.connect(output);
   const source = ctx.createBufferSource();
   source.buffer = buffer;
   source.connect(gain);
-  const start = ctx.currentTime + 0.05;
-  source.start(start);
+  const start = ctx.currentTime + 0.05, from = recording ? Math.min(offset, buffer.duration - 1) : 0;
+  const length = Math.min(buffer.duration - from, duration ?? Infinity);
+  source.start(start, from, length);
+  // (a part of it fades out over its last second)
+  if (length < buffer.duration - from) { gain.gain.setValueAtTime(gain.gain.value, start + length - 1); gain.gain.linearRampToValueAtTime(0, start + length); }
   let disposed = false;
   const event = {
-    endTime: start + buffer.duration,
+    endTime: start + length,
     dispose(immediate = false) {
       if (disposed) return;
       disposed = true;
@@ -134,4 +155,4 @@ function playBand(ctx, output, { volume = 1 } = {}) {
   return event;
 }
 
-export { BAND_REACH, LOOP as BAND_LOOP, playBand, warmBand };
+export { BAND_REACH, LOOP as BAND_LOOP, playBand, warmBand, bandRecorded };

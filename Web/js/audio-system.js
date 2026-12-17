@@ -9,7 +9,7 @@ import { groundHeight } from './terrain.js';
 // Lamp: Burton Tower's bells, self-contained (burton-bells.js)
 import { BELL_REACH, playBells, BurtonBells } from './burton-bells.js';
 // Game Day's marching band (game-day-band.js)
-import { BAND_REACH, playBand, warmBand } from './game-day-band.js';
+import { BAND_REACH, playBand, warmBand, bandRecorded } from './game-day-band.js';
 
 // the Xbox, a phone and a slower computer: fewer voices, and plain stereo panning in place of HRTF convolution
 const SMALL_DEVICE = XBOX || TIER.name === 'phone' || TIER.name === 'slow';
@@ -547,11 +547,12 @@ class CityAudioSystem {
   // One sound where the player is: a paddle's splash or a car door (main.js)
   // Game Day's band (game-day.js): `source` ({ x, y, z }, moved as it marches) heard for one pass of its march, made
   // ahead once there's sound (warm); false out of earshot or with no sound
-  band(source) {
+  band(source, options = {}) {
     if (!this.ready || !this.enabled || !this.haveListener || this.context?.state !== 'running' || document.hidden) return false;
-    return this.emit('band', { x: source.x, y: source.y, z: source.z, id: source }, { priority: true });
+    return this.emit('band', { x: source.x, y: source.y, z: source.z, id: source }, { ...options, priority: true });
   }
   warmBand() { if (this.context) warmBand(this.context); }
+  get bandRecorded() { return !!this.context && bandRecorded(this.context); }
   // when what's sounding for `id` ends (0 when nothing is: never played, or dropped from the pool)
   soundingUntil(id) { let t = 0; for (const e of this.events) if (e.id === id) t = Math.max(t, e.voice.endTime); return t; }
   silence(id) {
