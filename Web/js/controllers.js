@@ -2694,6 +2694,7 @@ class ThirdPersonControllerManager {
     // The detailed town (the helicopter may roam out over the countryside around it)
     const mode = entity?.type || this.activeMode;
     if (entity?.room && entity === this.entities.person) { entity.room.keep(pos); return; } // (a room's walls: game-day.js)
+    if (entity?.questSolids && entity === this.entities.person) entity.questSolids(pos); // (Game Day's tables and cars: game-day.js)
     const heli = mode === 'helicopter';
     const m = heli ? 6000 : 0;
     // (Lamp: a freeway runs on past the town's box, out to the end of its ways in the map's data: inTown has its lanes)

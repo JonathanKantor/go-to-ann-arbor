@@ -5,11 +5,12 @@ import { groundHeight } from './terrain.js';
 import { STADIUM, radiiAt, carSurface, CONCOURSE } from './stadium-shape.js';
 import { PersonCrowd, PersonRig, PERSON_STYLE } from './pedestrians.js';
 import { findRoute } from './city-map.js';
+import { cityUniforms } from './tsl-materials.js';
 import { GAMES, HALF, timeline, standing, won } from './game-day-games.js';
 
 // Game Day: a football Saturday, played as a quest (class GameDay, made in main.js). The toolbar's Game Day list picks
 // one of Michigan's real home games (game-day-games.js); the player wakes up at home, and the steps below take them to
-// the tailgate on Ferry Field, Zingerman's, the marching band, the Big House (watched, not played: the score goes as
+// Zingerman's, the tailgate on Ferry Field, the marching band, the Big House (watched, not played: the score goes as
 // it really went) and the bars of South U. What's drawn is plain for now: shapes standing in for the scenes to come.
 //
 // Rooms (home, the bars): a room is built when it's walked into, high over where its building stands (ROOM_UP), so
@@ -17,16 +18,22 @@ import { GAMES, HALF, timeline, standing, won } from './game-day-games.js';
 // (controllers.js getGroundHeight, resolveHorizontalCollision).
 const ROOM_UP = 160;
 const D2R = Math.PI / 180;
+const MAIZE = 0xffcb05, BLUE = 0x00274c;
 const out = (x, z, deg, d = 3) => ({ x: x + Math.sin(deg * D2R) * d, z: z + Math.cos(deg * D2R) * d, h: deg * D2R });
 
 const HOME = { x: 725, z: -520, h: Math.PI / 2 };
-const TAILGATE = { x: 400, z: 1215 };
+// (Ferry Field's grass, east of its parking lot, where the tailgaters' cars stand)
+const TAILGATE = { x: 440, z: 1210 };
 const DELI = out(264.4, -557.8, -127);
 const REVELLI = { x: 312, z: 1136 };
 const GATE_A = -0.95; // the gate's angle round the bowl: its north-east side
 const ring = (a, r) => ({ x: STADIUM.cx + Math.cos(a) * r, z: STADIUM.cz + Math.sin(a) * r });
 const GATE = ring(GATE_A, radiiAt(GATE_A)[1] + 6), GATE_IN = ring(GATE_A, radiiAt(GATE_A)[1] - 3.5);
 const SEAT = (() => { const [a, b] = radiiAt(Math.PI); return ring(Math.PI, a + (b - CONCOURSE - a) * 0.45); })();
+const ROOMS = {
+  home: { name: 'Home', ...HOME, w: 10, d: 12, tall: 2.7, wall: 0xd9cfb8, floor: 0x8a6a48, trim: BLUE, frames: 0, tvs: 0 },
+  deli: { name: 'Zingerman\'s Deli', ...DELI, w: 12, d: 14, tall: 3.6, wall: 0x8e3f2c, floor: 0x6b4a30, trim: 0x2d5a3d, frames: 0, tvs: 0 }
+};
 const BARS = {
   jug: { name: 'The Brown Jug', ...out(1161.7, 525.6, -179), w: 11, d: 13, tall: 3.4, wall: 0x5d3a22, floor: 0x3b2a1e, trim: 0xd9b45a, frames: 22, tvs: 2 },
   charleys: { name: 'Good Time Charley\'s', ...out(1119.3, 527.6, 134), w: 15, d: 14, tall: 3.8, wall: 0x2f4034, floor: 0x55402c, trim: 0xffcb05, frames: 6, tvs: 5 },
@@ -35,7 +42,6 @@ const BARS = {
 };
 const STAND = { hip: [0, 0.95, 0], shoulder: [0, 1.45, 0], hand: [0.27, 0.86, 0.08], foot: [0.13, 0.07, 0], standing: true };
 const CHEER = { hip: [0, 0.95, 0], shoulder: [0, 1.45, -0.02], hand: [0.3, 1.92, 0.12], foot: [0.16, 0.07, 0], standing: true };
-const MAIZE = 0xffcb05, BLUE = 0x00274c;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Plain shapes: boxes [w, h, d, x, y (its foot), z, color], merged, shaded by which way each face looks
@@ -52,6 +58,16 @@ function boxes(list, dark = 1) {
     return g;
   }));
   return geo;
+}
+
+// Out of any of the boxes `solid` ([x0, x1, z0, z1] about ox, oz), by the shortest way, `m` clear of them
+function pushOut(pos, solid, ox, oz, m) {
+  for (const [x0, x1, z0, z1] of solid) {
+    const lx = pos.x - ox, lz = pos.z - oz;
+    if (lx <= x0 - m || lx >= x1 + m || lz <= z0 - m || lz >= z1 + m) continue;
+    const push = [lx - x0 + m, x1 + m - lx, lz - z0 + m, z1 + m - lz], k = push.indexOf(Math.min(...push));
+    if (k === 0) pos.x -= push[0]; else if (k === 1) pos.x += push[1]; else if (k === 2) pos.z -= push[2]; else pos.z += push[3];
+  }
 }
 
 const el = (tag, id, parent = document.body) => {
@@ -76,7 +92,7 @@ export class GameDay {
     // rooms light themselves; what stands outdoors takes the sky's light
     this.indoor = new THREE.MeshBasicNodeMaterial({ vertexColors: true, fog: false });
     this.outdoor = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
-    this.crowd = new PersonCrowd(48, { farDistance: 22, castShadow: false });
+    this.crowd = new PersonCrowd(72, { farDistance: 22, castShadow: false });
     this.crowd.meshes.forEach((m) => { m.visible = false; this.group.add(m); });
     this.root = new THREE.Object3D();
     const pin = new THREE.Mesh(new THREE.OctahedronGeometry(0.45).scale(1, 1.5, 1), new THREE.MeshBasicNodeMaterial({ color: MAIZE, fog: false }));
@@ -112,9 +128,13 @@ export class GameDay {
   }
 
   // the sky and the season of that Saturday
+  // (and no snow on the ground for a fall Saturday: what lies today is snow-cover.js's, given back after)
   dress() {
     this.season(this.game.date);
     this.selectTime(this.game.sky);
+    const snow = cityUniforms.uSnow;
+    if (this.snow == null) this.snow = snow.value;
+    snow.value = this.game.date < '2026-11-15' ? 0 : this.snow;
   }
 
   wakeUp() {
@@ -155,7 +175,7 @@ export class GameDay {
     const [head, sub] = {
       home: ['Wake up', 'It\'s game day. Walk out the front door.'],
       tailgate: ['Tailgate at Ferry Field', `${tick('corn')} Play cornhole   ${tick('dog')} Eat a hot dog   ${tick('ticket')} Get your ticket from Sam`],
-      deli: ['Zingerman\'s Deli', 'Pick up a sandwich before kickoff.'],
+      deli: ['Zingerman\'s Deli', 'Pick up a sandwich on the way to the tailgate.'],
       band: ['Revelli Hall', 'Find the marching band.'],
       gate: ['To the Big House', 'March with the band to the gate.'],
       seat: ['Find your seat', 'It\'s on the west side, about halfway up.'],
@@ -197,6 +217,7 @@ export class GameDay {
     this.say();
     this.keep();
     this.season(null);
+    if (this.snow != null) { cityUniforms.uSnow.value = this.snow; this.snow = null; }
     if (!quiet) { this.selectTime('now'); this.notice('Game Day is over', 2.5); }
     this.onChange?.();
     log('[game day] ended');
@@ -210,7 +231,7 @@ export class GameDay {
     if (s.step === 'watch') { s.t = s.t < HALF ? HALF : timeline(this.game).end; return; }
     if (s.step === 'bars' && this.room) { s.t = timeline(this.game).end; return; }
     if (this.room) this.leaveRoom();
-    if (this.s?.step === 'home') this.go('tailgate');
+    if (this.s?.step === 'home') this.go('deli');
     if (!this.s) return;
     if (this.cm.activeMode !== 'person') this.selectMode('person');
     if (this.s.step === 'seat') { this.put(SEAT.x, SEAT.z, Math.PI / 2); return; }
@@ -235,10 +256,10 @@ export class GameDay {
 
   enterRoom(id) {
     const p = this.person;
-    const at = id === 'home' ? { ...HOME, name: 'Home', w: 9, d: 10, tall: 2.8, wall: 0xd9cfb8, floor: 0x8a6a48, trim: BLUE, tvs: 0, frames: 3 } : BARS[id];
+    const at = ROOMS[id] ?? BARS[id];
     const back = { x: at.x, y: groundHeight(at.x, at.z), z: at.z };
     const y = back.y + ROOM_UP, hw = at.w / 2, hd = at.d / 2;
-    const L = [], solid = [];
+    const L = [], glass = [], solid = [], signs = [];
     const add = (w, h, d, x, yy, z, color, block) => { L.push([w, h, d, x, yy, z, color]); if (block) solid.push([x - w / 2, x + w / 2, z - d / 2, z + d / 2]); };
     const T = 0.2;
     add(at.w, T, at.d, 0, -T, 0, at.floor);
@@ -258,12 +279,10 @@ export class GameDay {
     const spots = [], people = [];
     const room = this.room = { id, at, from: back, y, ox: at.x, oz: at.z };
     const exit = { x: at.x, z: at.z + hd - 0.6, r: 1.7, words: id === 'home' ? 'Walk out' : 'Leave', go: () => this.walkOut() };
-    if (id === 'home') {
-      add(2, 0.5, 2.2, -2.9, 0, -3.4, 0x6b4a30, true); add(1.9, 0.15, 1.5, -2.9, 0.5, -3.1, BLUE); add(1.5, 0.15, 0.5, -2.9, 0.5, -4.2, 0xf2f2f2);
-      add(1.6, 0.75, 0.7, 3.2, 0, -4, 0x7a5a3a, true); add(0.5, 0.35, 0.05, 3.2, 0.8, -4.1, 0x222831);
-      add(0.9, 0.8, 2.2, 3.7, 0, 0.5, 0x4a5a78, true);
-      add(0.05, 1, 1.6, -hw + 0.03, 1.2, 1, MAIZE);
-    } else {
+    const kit = { add, glass, signs, spots, people, at, hw, hd };
+    if (id === 'home') this.furnishHome(kit);
+    else if (id === 'deli') this.furnishDeli(kit);
+    else {
       // the bar along the far wall, its shelf and stools
       add(at.w * 0.7, 1.05, 0.7, 0, 0, -hd + 2, 0x4a2f1c, true);
       add(at.w * 0.72, 0.06, 0.85, 0, 1.05, -hd + 2, 0x7a4c2a);
@@ -278,16 +297,23 @@ export class GameDay {
     room.group = new THREE.Group();
     room.group.position.set(at.x, y, at.z);
     room.group.add(mesh);
+    if (glass.length) room.group.add(new THREE.Mesh(boxes(glass), this.glass ??= new THREE.MeshBasicNodeMaterial({ vertexColors: true, fog: false, transparent: true, opacity: 0.28, depthWrite: false })));
+    for (const [lines, w, h, x, yy, z, turn, look] of signs) {
+      const m = this.sign(lines, w, h, look);
+      m.position.set(x, yy, z);
+      m.rotation.y = turn;
+      room.group.add(m);
+    }
     // the televisions, over the bar and along the sides
     for (let i = 0; i < at.tvs; i++) {
       const tv = new THREE.Mesh(this.tvGeo ??= new THREE.PlaneGeometry(1.9, 0.95), this.tvMaterial());
       const side = i < 1 || (i < 3 && at.tvs > 2);
       if (side) tv.position.set(i === 0 ? 0 : i === 1 ? -at.w * 0.3 : at.w * 0.3, Math.min(2.35, at.tall - 0.6), -hd + 0.12);
       else { const s = i % 2 ? 1 : -1; tv.position.set(s * (hw - 0.12), Math.min(2.3, at.tall - 0.6), 0.5); tv.rotation.y = -s * Math.PI / 2; }
+      tv.userData.shared = true;
       room.group.add(tv);
     }
     this.group.add(room.group);
-    room.spots = [exit, ...spots];
     // `floor` the floor's height there (null away from it), `keep` holds whoever's in it between the walls
     p.room = {
       from: back,
@@ -296,20 +322,125 @@ export class GameDay {
         const m = 0.4;
         pos.x = Math.max(at.x - hw + m, Math.min(at.x + hw - m, pos.x));
         pos.z = Math.max(at.z - hd + m, Math.min(at.z + hd - m, pos.z));
-        for (const [x0, x1, z0, z1] of solid) {
-          const lx = pos.x - at.x, lz = pos.z - at.z;
-          if (lx <= x0 - m || lx >= x1 + m || lz <= z0 - m || lz >= z1 + m) continue;
-          const push = [lx - x0 + m, x1 + m - lx, lz - z0 + m, z1 + m - lz], k = push.indexOf(Math.min(...push));
-          if (k === 0) pos.x -= push[0]; else if (k === 1) pos.x += push[1]; else if (k === 2) pos.z -= push[2]; else pos.z += push[3];
-        }
+        pushOut(pos, solid, at.x, at.z, m);
       }
     };
-    this.npcs = people.map(([x, z, h, name], i) => this.person3(at.x + x, at.z + z, h, name, '', i + 40, y));
-    this.put(at.x, id === 'home' ? at.z - 1 : at.z + hd - 1.6, id === 'home' ? 0 : Math.PI, y);
+    this.npcs = people.map(([x, z, h, name, line, sitting], i) => {
+      const n = this.person3(at.x + x, at.z + z, h, name, line ?? '', i + 40, y);
+      if (sitting) n.pose = this.npcSit();
+      if (name && line) spots.push({ x: n.x, z: n.z, r: 1.9, words: `Talk to ${name}`, go: () => this.chat(n) });
+      return n;
+    });
+    room.spots = [exit, ...spots];
+    const start = id === 'home' ? { x: -1.6, z: -3.9, h: 0 } : { x: 0, z: hd - 1.6, h: Math.PI };
+    this.put(at.x + start.x, at.z + start.z, start.h, y);
     this.roomCam ??= (dt, pos, look) => this.inside(dt, pos, look);
     this.cameraSystem.override = this.roomCam;
     this.mapSystem.waypoint = null;
     this.onChange?.();
+  }
+
+  // a sitting pose for those in chairs and on the couch
+  npcSit() { return (this.sitting ??= { ...this.cm._sitPose({ hipY: 0.45 }) }); }
+
+  // Home: a student house's bedroom at the back (the bed, a desk, a window on the morning), a doorway through to the
+  // front room, where a roommate's on the couch with the pregame on and another's in the kitchen
+  furnishHome({ add, signs, people, hw, hd }) {
+    const tall = 2.7;
+    // the wall between, its doorway at x 1.2 to 2.4
+    add(6.2, tall, 0.14, -1.9, 0, -1, 0xcfc4ab, true);
+    add(2.6, tall, 0.14, 3.7, 0, -1, 0xcfc4ab, true);
+    add(1.2, 0.5, 0.14, 1.8, 2.2, -1, 0xcfc4ab);
+    // the bed against the back wall: its frame, a blue blanket with a maize stripe, a pillow; the nightstand and lamp
+    add(2.1, 0.42, 2.25, -3.6, 0, -4.75, 0x5a3f2a, true);
+    add(2, 0.16, 2.15, -3.6, 0.42, -4.75, BLUE);
+    add(2.02, 0.17, 0.22, -3.6, 0.42, -4.3, MAIZE);
+    add(1.2, 0.14, 0.45, -3.6, 0.58, -5.55, 0xf1efe8);
+    add(0.5, 0.55, 0.45, -2.1, 0, -5.55, 0x6b4a30, true); add(0.18, 0.35, 0.18, -2.1, 0.55, -5.55, 0xf7d27a);
+    // the desk, its laptop and chair; a dresser; a rug
+    add(1.6, 0.75, 0.7, 3.6, 0, -5.5, 0x7a5a3a, true); add(0.4, 0.03, 0.3, 3.5, 0.75, -5.45, 0x2a2d33); add(0.4, 0.28, 0.02, 3.5, 0.78, -5.6, 0x2a2d33);
+    add(0.5, 0.45, 0.5, 3.6, 0, -4.7, 0x26282d); add(0.5, 0.5, 0.06, 3.6, 0.45, -4.47, 0x26282d);
+    add(0.5, 1.05, 1.3, 4.7, 0, -2.6, 0x8a6a48, true);
+    add(2.4, 0.015, 1.7, 0.2, 0, -3.3, 0x9aa3ad);
+    // the window on the back wall, morning light through it
+    add(1.7, 1.15, 0.04, 0.6, 1.05, -hd + 0.03, 0xcfe8ff); add(1.8, 0.07, 0.08, 0.6, 1.02, -hd + 0.06, 0xf4f4f0);
+    signs.push([['GO BLUE'], 2.2, 0.62, -hw + 0.03, 1.75, -4.6, Math.PI / 2, { bg: '#00274c', fg: '#ffcb05', font: '900' }]);
+    signs.push([['SENIOR', 'YEAR'], 0.7, 0.9, hw - 0.03, 1.6, -4.4, -Math.PI / 2, { bg: '#ffcb05', fg: '#00274c', font: '900' }]);
+    // the front room: the couch and its table, the TV on its stand across from it
+    add(0.95, 0.45, 2.5, -4.4, 0, 2.2, 0x4f5d73, true); add(0.25, 0.85, 2.5, -4.85, 0, 2.2, 0x46536a);
+    for (const z of [1.1, 3.3]) add(0.95, 0.65, 0.22, -4.4, 0, z - (z < 2 ? 0.1 : -0.1), 0x46536a);
+    add(1, 0.42, 0.62, -2.8, 0, 2.2, 0x6b4a30, true);
+    for (const [x, z, c] of [[-2.95, 2.05, 0xc23b30], [-2.65, 2.35, 0x2b65b5], [-2.7, 1.95, 0xe8e2d2]]) add(0.07, 0.12, 0.07, x, 0.42, z, c);
+    add(0.45, 0.5, 1.8, 4.72, 0, 2.2, 0x2c2a28, true);
+    const g = this.game;
+    signs.push([['GAME DAY', `Michigan vs. ${g.rank ? `No. ${g.rank} ` : ''}${g.name}`, `Kickoff ${g.at}`], 1.8, 1, hw - 0.08, 1.35, 2.2, -Math.PI / 2, { bg: '#0d2240', fg: '#ffffff', head: '#ffcb05' }]);
+    add(0.05, 1.08, 1.88, hw - 0.04, 0.81, 2.2, 0x111215);
+    // the kitchen by the door: its counter, the fridge
+    add(2.6, 0.92, 0.62, 3.6, 0, hd - 0.33, 0xe9e3d6, true); add(2.6, 0.05, 0.66, 3.6, 0.92, hd - 0.33, 0x3b3b3e);
+    add(0.8, 1.8, 0.7, -4.55, 0, hd - 0.4, 0xdedfe0, true);
+    add(1.6, 0.015, 1.1, 0, 0, hd - 1, 0x7a3b2b);
+    people.push([-4.35, 2.6, Math.PI / 2, 'Alex', `Morning! Kickoff's at ${g.at}. Grab a Reuben at Zingerman's on your way to Ferry Field. Sam has your ticket.`, true]);
+    people.push([3.4, hd - 1.2, Math.PI, 'Jordan', 'I\'d make breakfast but we have one egg and it\'s from August. Go get a sandwich.']);
+  }
+
+  // Zingerman's Deli: brick walls hung with hand-lettered menus, the deli case of meats and cheeses down the back with
+  // the sandwich makers behind it, shelves of jars and oils, bread on the rack, and a line
+  furnishDeli({ add, glass, signs, spots, people, at, hw, hd }) {
+    // the counter and its glass case, meats, cheeses and salads in it
+    add(9, 1, 0.8, 0, 0, -hd + 2.2, 0x5b3b24, true);
+    add(9.1, 0.05, 0.9, 0, 1, -hd + 2.2, 0x9b8b74);
+    glass.push([8.8, 0.45, 0.7, 0, 1.05, -hd + 2.2, 0xdff3f8]);
+    for (let i = 0; i < 14; i++) add(0.5, 0.12, 0.4, -4 + i * 0.62, 1.05, -hd + 2.2, [0xb4475a, 0xd9a6a0, 0xf2d27a, 0xe6c27a, 0x8f5a3c, 0xcbb98f, 0x9bb35a][i % 7]);
+    // the slicers and the back counter
+    add(9, 0.95, 0.6, 0, 0, -hd + 0.45, 0x7d756b, true);
+    for (const x of [-3, 0.5, 3.4]) add(0.4, 0.35, 0.35, x, 0.95, -hd + 0.45, 0xbfc3c7);
+    // the hand-lettered boards over it
+    const g = this.game, chalk = { bg: '#20262a', fg: '#f4f1e8', head: '#f2c94c', script: true };
+    signs.push([['Sandwiches', 'Reuben · corned beef, Swiss, kraut', 'Roast turkey · Swiss, coleslaw', 'Veggie · roasted veg, goat cheese'], 3.2, 1.3, -3.6, 2.6, -hd + 0.03, 0, chalk]);
+    signs.push([['Today', 'Go Blue!', `Beat ${g.name}!`], 2, 1.3, 0, 2.6, -hd + 0.03, 0, chalk]);
+    signs.push([['Breads', 'Rye · Challah', 'Sourdough · Pumpernickel'], 2.6, 1.3, 3.4, 2.6, -hd + 0.03, 0, chalk]);
+    signs.push([['Order here'], 1.4, 0.4, -2.6, 2.05, -hd + 2.65, 0, { bg: '#2d5a3d', fg: '#ffffff' }]);
+    // the shelves down the left wall, their jars, bottles and tins
+    for (let k = 0; k < 4; k++) {
+      add(0.42, 0.04, 5.6, -hw + 0.24, 0.45 + k * 0.5, -0.5, 0x6e4b30);
+      for (let i = 0; i < 16; i++) add(0.16, 0.2 + ((i + k) % 3) * 0.06, 0.16, -hw + 0.24, 0.49 + k * 0.5, -3 + i * 0.33, [0x6b8e23, 0xc2a83e, 0x8a1f2a, 0xd9c7a0, 0x3f5e7a, 0xb86b2c][(i * 5 + k) % 6]);
+    }
+    add(0.45, 2.1, 0.06, -hw + 0.24, 0, -3.3, 0x5a3c26, true); add(0.45, 0.06, 5.6, -hw + 0.24, 0, -0.5, 0x5a3c26, true);
+    // the bread rack and its loaves on the right; a drinks cooler; a table of baskets
+    add(0.5, 2, 2.6, hw - 0.3, 0, -1.5, 0x6e4b30, true);
+    for (let k = 0; k < 3; k++) for (let i = 0; i < 5; i++) add(0.32, 0.18, 0.4, hw - 0.3, 0.4 + k * 0.6, -2.5 + i * 0.5, [0xc58a4a, 0x8a5a32, 0xe0b77a][(i + k) % 3]);
+    add(0.7, 1.9, 1.4, hw - 0.4, 0, 1.6, 0xd6dcdf, true); glass.push([0.05, 1.5, 1.2, hw - 0.77, 0.25, 1.6, 0xb8e2ff]);
+    add(1.6, 0.8, 1, -1.2, 0, 1.6, 0x7a5a3a, true);
+    for (const [x, z] of [[-1.6, 1.4], [-0.9, 1.8], [-1.3, 1.9]]) add(0.4, 0.22, 0.3, x, 0.8, z, 0xb88a4a);
+    // two small tables up by the door
+    for (const x of [-3.6, 3.4]) { add(0.8, 0.75, 0.8, x, 0, hd - 2, 0x3b2a1e, true); add(0.4, 0.45, 0.4, x - 0.7, 0, hd - 2, 0x2d5a3d); add(0.4, 0.45, 0.4, x + 0.7, 0, hd - 2, 0x2d5a3d); }
+    spots.push({ x: at.x - 1.5, z: at.z - hd + 3.3, r: 2, words: 'Order a sandwich', go: () => this.sandwich() });
+    // behind the counter, and the line
+    people.push([-3, -hd + 1.3, 0, 'Ruth', 'Next! What can I get started for you?'], [0.8, -hd + 1.3, 0, ''], [3.6, -hd + 1.3, 0.3, '']);
+    const line = ['First time? Get the Reuben. Trust me.', 'Pickles are free. Take two.', 'I drove in from Detroit for this sandwich. And the game, I guess.', ''];
+    line.forEach((l, i) => people.push([1.6 + (i % 2) * 0.25, -hd + 3.4 + i * 1.05, Math.PI, ['Ben', 'Lena', 'Dan', ''][i], l]));
+    people.push([4.1, hd - 2, -Math.PI / 2, '', '', true], [-4.3, hd - 2, Math.PI / 2, '', '', true]);
+  }
+
+  // A sign: lines of words on a board (`look`: its colours, font weight, `script` for chalk), as a plane facing +z
+  sign(lines, w, h, look = {}) {
+    const px = Math.min(1024, Math.round(220 * Math.max(w, h))), cw = Math.round(px * Math.min(1, w / h)), ch = Math.round(px * Math.min(1, h / w));
+    const canvas = document.createElement('canvas');
+    canvas.width = cw; canvas.height = ch;
+    const c = canvas.getContext('2d');
+    c.fillStyle = look.bg ?? '#00274c'; c.fillRect(0, 0, cw, ch);
+    const n = lines.length, family = look.script ? '"Chalkboard SE", "Marker Felt", "Comic Sans MS", cursive' : 'system-ui, sans-serif';
+    const big = Math.min(ch / (n + 0.6) * (n > 1 ? 1.1 : 0.8), cw / (Math.max(...lines.map((l) => l.length)) * 0.62));
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    lines.forEach((l, i) => {
+      const size = i === 0 && n > 1 ? big : big * (n > 1 ? 0.78 : 1);
+      c.font = `${look.font ?? (look.script ? '600' : '800')} ${Math.round(size)}px ${family}`;
+      c.fillStyle = i === 0 && look.head ? look.head : look.fg ?? '#fff';
+      c.fillText(l, cw / 2, ch * (i + 0.5 + 0.3) / (n + 0.6), cw * 0.94);
+    });
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicNodeMaterial({ map: texture, fog: false }));
   }
 
   // the view in a room: over the player's shoulder, kept between its walls
@@ -330,7 +461,12 @@ export class GameDay {
     this.room = null;
     this.person.room = null;
     r.group.removeFromParent();
-    r.group.children[0].geometry.dispose();
+    // (all but what every room shares: the TVs, the glass's material)
+    r.group.traverse((o) => {
+      if (!o.isMesh || o.userData.shared) return;
+      o.geometry.dispose();
+      if (o.material !== this.indoor && o.material !== this.glass) { o.material.map?.dispose(); o.material.dispose(); }
+    });
     this.npcs = [];
     if (this.cameraSystem.override === this.roomCam) { this.cameraSystem.override = null; this.cameraSystem.followEntity = null; }
     if (!moved) this.teleport(r.at.x, r.at.z, r.at.h);
@@ -341,7 +477,7 @@ export class GameDay {
     const home = this.room.id === 'home';
     this.leaveRoom();
     if (!this.s) return;
-    if (home) { this.go('tailgate'); this.notice('Follow the GPS to Ferry Field', 3); }
+    if (home) { this.go('deli'); this.notice('Follow the GPS to Zingerman\'s', 3); }
     else if (this.s.step === 'done') this.quit();
     else this.go(this.s.step);
   }
@@ -382,7 +518,9 @@ export class GameDay {
 
   clearScene() {
     this.npcs = this.room ? this.npcs : [];
+    if (this.band) this.audio?.()?.silence(this.bandSound);
     this.band = null;
+    this.person.questSolids = null;
     if (this.set) { this.set.mesh.removeFromParent(); this.set.mesh.geometry.dispose(); if (this.set.bag) this.set.bag.removeFromParent(); this.set = null; }
   }
 
@@ -390,27 +528,68 @@ export class GameDay {
     if (this.room) return;
     const step = this.s.step;
     if (step === 'tailgate' && this.set?.name === 'tailgate') return;
+    if (step === 'deli' && this.npcs.length) return;
     if ((step === 'band' || step === 'gate') && this.band) return;
     this.clearScene();
     if (step === 'tailgate') this.makeTailgate();
+    if (step === 'deli') this.makeDeliLine();
     if (step === 'band' || step === 'gate') this.makeBand();
   }
 
+  // Ferry Field on a Saturday: rows of canopies on the grass, each with its table, chairs, cooler and flag; the
+  // tailgaters' cars backed in along the parking lot's edge, hatches up; and in the middle, our tents, the grill and
+  // the two cornhole boards 8 m apart
   makeTailgate() {
-    const { x: X, z: Z } = TAILGATE, L = [], y0 = groundHeight(X, Z);
+    const { x: X, z: Z } = TAILGATE, L = [], solid = [], y0 = groundHeight(X, Z);
     const g = (x, z) => groundHeight(X + x, Z + z) - y0;
-    const add = (w, h, d, x, y, z, c) => L.push([w, h, d, x, g(x, z) + y, z, c]);
-    for (let i = 0; i < 12; i++) {
-      const x = (i % 6) * 8 - 20, z = i < 6 ? -9 : 9, c = i % 2 ? MAIZE : BLUE;
-      for (const px of [-1.7, 1.7]) for (const pz of [-1.7, 1.7]) add(0.07, 2.5, 0.07, x + px, 0, z + pz, 0xd8dadc);
-      for (let k = 0; k < 4; k++) add(3.8 - k * 0.95, 0.24, 3.8 - k * 0.95, x, 2.4 + k * 0.24, z, c);
-      add(1.8, 0.06, 0.75, x, 0.72, z - 0.6, 0xe9e6dd); add(0.06, 0.72, 0.6, x - 0.8, 0, z - 0.6, 0x888888); add(0.06, 0.72, 0.6, x + 0.8, 0, z - 0.6, 0x888888);
-      add(0.6, 0.4, 0.4, x + 1.2, 0, z + 0.9, i % 3 ? 0xc23b30 : 0x2b65b5);
+    const add = (w, h, d, x, y, z, c, block) => { L.push([w, h, d, x, g(x, z) + y, z, c]); if (block) solid.push([x - w / 2, x + w / 2, z - d / 2, z + d / 2]); };
+    const CANOPY = [MAIZE, BLUE, 0xf2f2f2, BLUE, MAIZE, 0x8a8f96];
+    const people = [];
+    const tent = (x, z, i, big) => {
+      const c = CANOPY[i % CANOPY.length], s = big ? 1.9 : 1.6;
+      for (const px of [-s, s]) for (const pz of [-s, s]) add(0.06, 2.45, 0.06, x + px, 0, z + pz, 0xd8dadc);
+      for (let k = 0; k < 4; k++) add(2 * s + 0.3 - k * 0.85, 0.2, 2 * s + 0.3 - k * 0.85, x, 2.4 + k * 0.2, z, c);
+      add(2 * s + 0.3, 0.28, 0.03, x, 2.14, z + s + 0.15, c); add(2 * s + 0.3, 0.28, 0.03, x, 2.14, z - s - 0.15, c);
+      if (big) return;
+      // a folding table and what's on it; a cooler; two chairs
+      add(1.8, 0.05, 0.75, x, 0.72, z - 0.7, 0xe9e6dd, true); for (const dx of [-0.8, 0.8]) add(0.05, 0.72, 0.6, x + dx, 0, z - 0.7, 0x888888);
+      for (let k = 0; k < 4; k++) add(0.28, 0.08 + (k % 2) * 0.1, 0.22, x - 0.6 + k * 0.4, 0.77, z - 0.7, [0xc23b30, 0xe0b04a, 0x6b8e23, 0xf2efe6][(i + k) % 4]);
+      add(0.6, 0.4, 0.4, x + 1.1, 0, z + 0.9, i % 3 ? 0xc23b30 : 0x2b65b5, true);
+      for (const dx of [-0.7, 0.4]) { add(0.5, 0.42, 0.5, x + dx, 0, z + 0.9, i % 2 ? BLUE : 0x2a2d33); add(0.5, 0.45, 0.05, x + dx, 0.42, z + 1.15, i % 2 ? BLUE : 0x2a2d33); }
+      // a flag on a pole at a corner, maize or blue
+      if (i % 2 === 0) { add(0.05, 4.2, 0.05, x - s - 0.3, 0, z + s, 0x9aa0a6); add(0.03, 0.75, 1.15, x - s - 0.3, 3.3, z + s + 0.6, i % 4 ? MAIZE : BLUE); }
+      // who's there: one in a chair, one or two standing about
+      people.push([x - 0.7, z + 0.9, Math.PI, '', '', true]);
+      people.push([x + 0.3 + (i % 3) * 0.4, z + 2.3, 2.6 + i, '', '']);
+      if (i % 3 === 1) people.push([x - 1.5, z + 2.1, 0.5 + i, '', '']);
+    };
+    // the rows on the grass, clear of the middle
+    let i = 0;
+    for (const z of [-14, 16]) for (let x = -40; x <= 48; x += 9.5) tent(x, z, i++);
+    tent(-6, 7, 1, false); tent(5, 5.6, 3, true);
+    // the cars in the lot, backed up to the grass with their hatches up; a canopy off every other one
+    const CARS = [0x8a1f2a, 0xdfe2e6, 0x1f2a44, 0x2f3236, 0x6a7f95, 0xb9a27c, 0x24452f, 0xf0f0f0];
+    for (let k = 0; k < 9; k++) {
+      const z = -17 + k * 4.3, x = -67, c = CARS[k % CARS.length];
+      add(4.4, 0.72, 1.8, x - 0.6, 0.3, z, c, true);
+      add(2.4, 0.62, 1.62, x - 0.9, 1.02, z, c);
+      add(0.04, 0.5, 1.5, x - 2.12, 1.05, z, 0x9fb7c8); add(0.04, 0.45, 1.5, x + 0.33, 1.05, z, 0x9fb7c8);
+      for (const dx of [-1.9, 0.7]) for (const dz of [-0.85, 0.85]) add(0.66, 0.62, 0.24, x - 0.6 + dx, 0, z + dz, 0x15161a);
+      // the hatch, up over where they stand
+      add(1, 0.05, 1.6, x + 1.95, 1.75, z, c);
+      if (k % 2 === 0) tent(x + 4.5, z, k + 2);
+      else people.push([x + 2.5, z + 0.4, -Math.PI / 2, '', '']);
     }
-    // the grill, the cooler, and the two cornhole boards 8 m apart
-    add(1.1, 0.35, 0.6, 4, 0.75, 4.5, 0x22252a); for (const s of [-0.45, 0.45]) add(0.07, 0.75, 0.5, 4 + s, 0, 4.5, 0x22252a);
-    add(0.8, 0.5, 0.5, -4, 0, 5, 0xd23b2f);
-    for (const x of [-4, 4]) { add(1.2, 0.2, 0.62, x, 0.05, 0, x < 0 ? BLUE : MAIZE); add(0.16, 0.02, 0.16, x + 0.3, 0.25, 0, 0x111111); }
+    // the grill, its cooler, and the boards
+    add(1.1, 0.35, 0.6, 4, 0.75, 4.5, 0x22252a, true); for (const s of [-0.45, 0.45]) add(0.07, 0.75, 0.5, 4 + s, 0, 4.5, 0x22252a);
+    add(0.6, 0.06, 0.5, 4, 1.1, 4.5, 0x555b60);
+    add(0.8, 0.5, 0.5, -4, 0, 5, 0xd23b2f, true);
+    for (const x of [-4, 4]) {
+      add(1.2, 0.08, 0.62, x, 0.12, 0, x < 0 ? BLUE : MAIZE); add(0.04, 0.16, 0.62, x - (x < 0 ? 0.6 : -0.6), 0, 0, 0x6b4a30); add(0.04, 0.28, 0.62, x + (x < 0 ? 0.6 : -0.6), 0, 0, 0x6b4a30);
+      add(0.16, 0.02, 0.16, x + (x < 0 ? 0.3 : -0.3), 0.21, 0, 0x111111);
+    }
+    // a speaker on our table
+    add(0.35, 0.5, 0.3, -6.6, 0.77, 6.3, 0x1a1b1e);
     const mesh = new THREE.Mesh(boxes(L), this.outdoor);
     mesh.position.set(X, y0, Z);
     mesh.castShadow = mesh.receiveShadow = true;
@@ -419,18 +598,34 @@ export class GameDay {
     bag.visible = false;
     this.group.add(bag);
     this.set = { name: 'tailgate', mesh, bag };
+    this.person.questSolids = (pos) => { if (Math.abs(pos.x - X) < 90 && Math.abs(pos.z - Z) < 40) pushOut(pos, solid, X, Z, 0.35); };
     const P = [
       [5.2, 5.6, Math.PI, 'Dave', 'Dogs are hot! Best on Ferry Field. Grab one off the grill.'],
-      [-12, 5.5, 1, 'Maya', 'I\'ve been out here since six. My voice is already gone. Go Blue!'],
-      [-11, 6.4, 2.6, 'Chris', 'My grandpa has had the same seats since 1969. Row 62, bench, no back.'],
+      [-12, 4.5, 1, 'Maya', 'I\'ve been out here since six. My voice is already gone. Go Blue!'],
+      [-11, 5.6, 2.6, 'Chris', 'My grandpa has had the same seats since 1969. Row 62, bench, no back.'],
       [12, -5, 2, 'Priya', 'You\'re a senior, right? Soak it in. It goes by fast.'],
-      [13, -6, -1.4, 'Tom', 'The band marches from Revelli Hall before kickoff. Don\'t miss it.'],
+      [13, -6, -1.4, 'Tom', 'The band marches from Revelli Hall before kickoff. It\'s right across Hoover. Don\'t miss it.'],
       [20, 5.5, -2, 'Jess', 'South U is going to be a zoo after this. Get to Rick\'s before the line does.'],
       [-19, -5, 0.6, 'Marcus', 'If you\'ve had a drink, don\'t drive. AAPD is everywhere today.'],
+      [-62, 2.6, -1.2, 'Kevin', 'Been parking in this lot for thirty years. Same spot, same chili.'],
       [-3, -5.5, 0, 'Sam', ''],
-      [2, -2.2, -0.6, '', ''], [0.5, 2.4, Math.PI, '', ''], [9, 8, 3, '', ''], [-20, 8, 1.5, '', ''], [-5, 8.5, 2, '', ''], [19, -8, -1, '', '']
+      [2, -2.2, -0.6, '', ''], [0.5, 2.4, Math.PI, '', ''], [-7.2, 6, 1.2, '', ''], [7.5, 8.6, -2.4, '', '']
     ];
-    this.npcs = P.map(([x, z, h, name, line], i) => this.person3(X + x, Z + z, h, name, line, i + 1));
+    this.npcs = [...P, ...people].slice(0, 70).map(([x, z, h, name, line, sitting], i) => {
+      const n = this.person3(X + x, Z + z, h, name, line, i + 1);
+      if (sitting) n.pose = this.npcSit();
+      return n;
+    });
+  }
+
+  // the line out of Zingerman's door, along the front of the building
+  makeDeliLine() {
+    const { x, z, h } = DELI, tx = Math.cos(h), tz = -Math.sin(h), nx = Math.sin(h), nz = Math.cos(h);
+    const L = [['Abby', 'This line moves fast, I promise. It\'s worth it.'], ['', ''], ['Raj', 'Pregame Reuben. It\'s tradition.'], ['', ''], ['', '']];
+    this.npcs = L.map(([name, line], i) => {
+      const d = 2.2 + i * 1.05, off = 0.6 + (i % 2) * 0.2;
+      return this.person3(x + tx * d - nx * (2.4 - off), z + tz * d - nz * (2.4 - off), h - Math.PI / 2, name, line, 60 + i);
+    });
   }
 
   // the band: six ranks of four, along the streets from Revelli Hall to the gate once the player comes up
@@ -445,7 +640,7 @@ export class GameDay {
   }
   bandFrame(dt) {
     const b = this.band, n = b.path.length;
-    if (b.going) b.at = Math.min(b.len, b.at + 1.9 * dt);
+    if (b.going) b.at = Math.min(b.len, b.at + 2.8 * dt);
     for (const p of this.npcs) {
       const d = Math.max(0, b.at - p.rank * 2);
       let i = 1;
@@ -457,6 +652,14 @@ export class GameDay {
       p.h = Math.atan2(ux, uz);
       p.y = this.cm.getGroundHeight(p.x, p.z, 'person');
     }
+    // and heard: a pass of its march at a time, from its middle ranks (game-day-band.js)
+    const mid = this.npcs[13], src = (this.bandSound ??= { x: 0, y: 0, z: 0 });
+    src.x = mid.x; src.y = mid.y + 1.6; src.z = mid.z;
+    const audio = this.audio?.(), ctx = audio?.context;
+    if (!ctx || ctx.state !== 'running') return;
+    // (the next pass as this one's last notes ring: what the pool still holds, as a teleport can drop it)
+    if ((this.bandTry = Math.max(0, (this.bandTry ?? 0) - dt)) > 0 || ctx.currentTime < audio.soundingUntil(src) - 0.27) return;
+    if (!audio.band(src)) this.bandTry = 0.5;
   }
 
   drawPeople(dt) {
@@ -471,6 +674,10 @@ export class GameDay {
         this.root.position.set(p.x, p.y + Math.abs(Math.sin(this.clock * 6 + p.seed)) * 0.22, p.z);
         this.root.rotation.set(0, p.h, 0);
         p.rig.perch(this.root, CHEER);
+      } else if (p.pose) {
+        this.root.position.set(p.x, p.y, p.z);
+        this.root.rotation.set(0, p.h, 0);
+        p.rig.perch(this.root, p.pose);
       } else p.rig.update(dt, p.x, p.z, p.h, () => p.y);
       c.add(p.rig, d);
       shown++;
@@ -492,7 +699,10 @@ export class GameDay {
       L.push({ x: x + 4, z: z + 3.6, r: 2, words: 'Eat a hot dog', go: () => this.eat() });
       L.push({ x: x - 4, z: z + 5, r: 1.8, words: 'Grab a beer', go: () => this.drink('That hits the spot.') });
       for (const p of this.npcs) if (p.name && !(p.name === 'Dave' && !s.did.dog)) L.push({ x: p.x, z: p.z, r: 2, words: `Talk to ${p.name}`, go: () => this.chat(p) });
-    } else if (s.step === 'deli') L.push({ ...DELI, r: 5, words: 'Order a sandwich', go: () => this.sandwich() });
+    } else if (s.step === 'deli') {
+      L.push({ ...DELI, r: 4.5, words: 'Go into Zingerman\'s', go: () => this.enterRoom('deli') });
+      for (const p of this.npcs) if (p.name) L.push({ x: p.x, z: p.z, r: 1.6, words: `Talk to ${p.name}`, go: () => this.chat(p) });
+    }
     else if (s.step === 'gate') L.push({ ...GATE, r: 9, words: 'Show your ticket', go: () => this.enterStadium() });
     else if (s.step === 'seat') L.push({ ...SEAT, r: 3.5, words: 'Take your seat', go: () => this.sit() });
     else if (s.step === 'bars') for (const [id, b] of Object.entries(BARS)) L.push({ x: b.x, z: b.z, r: 5, words: `Go into ${b.name}`, go: () => this.enterBar(id) });
@@ -522,7 +732,7 @@ export class GameDay {
     p.h = Math.atan2(this.person.position.x - p.x, this.person.position.z - p.z);
     if (p.name !== 'Sam') { this.open(p.name, p.line, [['Go Blue!']]); return; }
     if (s.did.corn && s.did.dog) {
-      this.open('Sam', `There you are! Here's your ticket for ${this.game.name}. Grab a sandwich at Zingerman's and I'll see you inside.`, [['Thanks, Sam', () => { s.did.ticket = true; this.go('deli'); }]]);
+      this.open('Sam', `There you are! Here's your ticket for ${this.game.name}. The band's warming up at Revelli. I'll see you inside.`, [['Thanks, Sam', () => { s.did.ticket = true; this.go('band'); this.notice('Now find the marching band at Revelli Hall', 3); }]]);
     } else this.open('Sam', `I've got your ticket. But first: ${[!s.did.corn && 'beat me at cornhole', !s.did.dog && 'eat a hot dog'].filter(Boolean).join(' and ')}. It's tradition.`, [['Deal']]);
   }
 
@@ -540,8 +750,8 @@ export class GameDay {
   }
 
   sandwich() {
-    const done = (what) => { this.s.did.sandwich = what; this.go('band'); this.notice('Now find the marching band at Revelli Hall', 3); };
-    this.open('Zingerman\'s', 'Welcome to Zingerman\'s! What can we make you?', [['Corned beef Reuben', () => done('reuben')], ['Turkey sandwich', () => done('turkey')], ['Veggie sandwich', () => done('veggie')]]);
+    const done = (what) => { this.s.did.sandwich = what; this.go('tailgate'); this.notice('Sandwich in hand. On to the tailgate on Ferry Field!', 3); };
+    this.open('Ruth', 'Welcome to Zingerman\'s! Big game today. What can I make you?', [['Corned beef Reuben', () => done('reuben')], ['Turkey sandwich', () => done('turkey')], ['Veggie sandwich', () => done('veggie')]]);
   }
 
   enterStadium() {
@@ -595,11 +805,12 @@ export class GameDay {
 
   finish() {
     const s = this.s, st = standing(this.game, 1e9);
+    if (s.step === 'done') return;
     s.step = 'done';
     this.say(); this.keep();
     const spirit = s.beats ? Math.round(100 * s.hits / s.beats) : 0;
     this.open(won(this.game) ? 'Hail to the Victors!' : 'There\'s always next week',
-      `Michigan ${st.us}, ${this.game.name} ${st.them}. Cornhole: ${s.corn} points. ${s.beats ? `Spirit: ${spirit}%. ` : ''}Bars: ${s.bars.length} of 4.`, [['What a day']]);
+      `Michigan ${st.us}, ${this.game.name} ${st.them}. Cornhole: ${s.corn} points. ${s.beats ? `Spirit: ${spirit}%. ` : ''}Bars: ${s.bars.length} of 4.`, [['What a day', () => this.quit()]]);
   }
 
   // ------------------------------------------------------------------------------------------------------------------
@@ -723,8 +934,12 @@ export class GameDay {
       s.t = Math.min(end, s.t + dt);
       if (watching && !s.half && s.t >= HALF) { s.t = HALF; s.half = true; this.halftime(); }
     }
-    if (watching && s.t >= end && !this.talk) this.finalWhistle();
-    if (!this.s) return;
+    // the final whistle, and 10 seconds later the day's done (finish), wherever it was watched
+    if ((watching || inBar) && s.t >= end) {
+      if (s.over == null) { s.over = 0; if (watching) this.finalWhistle(); }
+      s.over += dt;
+      if (s.over >= 10 && !this.talk) { this.finish(); return; }
+    }
     const st = standing(g, s.t);
     this.drawTv(st);
     const key = `${st.us}|${st.them}|${st.label}`;
@@ -743,7 +958,7 @@ export class GameDay {
     this.points = points;
     if (st.over && inBar && !this.over) { this.over = true; this.say(); this.notice(won(g) ? 'MICHIGAN WINS! The bar erupts!' : 'That\'s the game.', 4); }
     if (!st.over) this.over = false;
-    if (watching && !this.talk) this.beatFrame(dt, press);
+    if (watching && !this.talk && s.t < end) this.beatFrame(dt, press);
     if ((this.keepIn = (this.keepIn ?? 10) - dt) < 0) { this.keepIn = 10; this.keep(); }
   }
 
@@ -781,8 +996,8 @@ export class GameDay {
   finalWhistle() {
     this.beat = null; this.beatEl.classList.remove('show');
     const st = standing(this.game, 1e9);
-    this.open(won(this.game) ? 'Michigan wins!' : 'Final', `Michigan ${st.us}, ${this.game.name} ${st.them}. ${won(this.game) ? 'South U is going to be wild tonight.' : 'At least the bars are open.'}`,
-      [['Head to the bars', () => this.leaveStadium()]]);
+    this.person.quest = { pose: won(this.game) ? CHEER : this.sitPose ?? STAND };
+    this.notice(`${won(this.game) ? 'MICHIGAN WINS!' : 'Final.'} Michigan ${st.us}, ${this.game.name} ${st.them}`, 5);
   }
 
   // ------------------------------------------------------------------------------------------------------------------
@@ -796,11 +1011,16 @@ export class GameDay {
     const s = this.s, cm = this.cm, p = this.person, k = cm.keys;
     if (!s) { if (this.pin.visible) this.pin.visible = false; if (this.npcs.length) this.npcs = []; if (this.crowdShown) { this.drawPeople(dt); this.crowdShown = false; } return; }
     this.crowdShown = true;
+    // (snow that came in from today's weather after the quest dressed the day: off a fall Saturday too)
+    if (this.snow != null && cityUniforms.uSnow.value > 0 && this.game.date < '2026-11-15') { this.snow = cityUniforms.uSnow.value; cityUniforms.uSnow.value = 0; }
+    // the band's march made ahead, a little at a time, once there's sound
+    const audio = this.audio?.();
+    if (audio?.context && this.warmed !== audio.context) { this.warmed = audio.context; audio.warmBand(); }
     // off somewhere else from a room (a teleport, the car): out of it
     const r = this.room;
     if (r && (cm.activeMode !== 'person' || p.room?.floor(p.position.x, p.position.z) == null)) {
       this.leaveRoom(true);
-      if (s.step === 'home') this.go('tailgate'); else if (s.step === 'done') { this.quit(); return; } else this.go(s.step);
+      if (s.step === 'home') this.go('deli'); else if (s.step === 'done') { this.quit(); return; } else this.go(s.step);
     }
     const held = this.talk || this.corn || s.step === 'watch';
     // pulled away from what they were doing (a fall, another way of getting about, a teleport)
