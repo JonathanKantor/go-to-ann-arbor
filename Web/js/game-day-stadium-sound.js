@@ -44,9 +44,30 @@ function crowdBuffer(ctx, seconds, seed, bright) {
   return buffer;
 }
 
+// A dance club's beat for Rick's (game-day.js): four on the floor at 124 a minute, an open hat on the off-beats, a
+// bass line under it, eight bars looped
+function clubBuffer(ctx) {
+  const beat = 60 / 124, n = Math.floor(beat * 32 * RATE), buffer = ctx.createBuffer(1, n, RATE), out = buffer.getChannelData(0);
+  const random = randomSource(124), BASS = [55, 55, 65.4, 49];
+  for (let b = 0; b < 32; b++) {
+    const t0 = Math.floor(b * beat * RATE);
+    for (let i = 0; i < 0.35 * RATE && t0 + i < n; i++) { const t = i / RATE; out[t0 + i] += Math.sin(2 * Math.PI * (45 * t + 90 * (1 - Math.exp(-t * 28)) / 28)) * Math.exp(-t * 7) * 0.9; }
+    const h0 = Math.floor((b + 0.5) * beat * RATE);
+    let hp = 0;
+    for (let i = 0; i < 0.09 * RATE && h0 + i < n; i++) { const x = random() * 2 - 1; hp = x - hp * 0.2; out[h0 + i] += (x - hp * 0.6) * Math.exp(-(i / RATE) * 40) * 0.18; }
+    const f = BASS[Math.floor(b / 8) % 4];
+    for (let i = 0; i < beat * 0.45 * RATE && h0 + i < n; i++) { const t = i / RATE; out[h0 + i] += Math.sign(Math.sin(2 * Math.PI * f * t)) * 0.16 * Math.exp(-t * 5); }
+  }
+  let peak = 0; for (const v of out) peak = Math.max(peak, Math.abs(v));
+  for (let i = 0; i < n; i++) out[i] /= peak || 1;
+  return buffer;
+}
+
 export class StadiumSound {
-  constructor(getAudio) {
+  // `volume` the crowd's level (a bar's is quieter than the stands'); `club` Rick's beat under it
+  constructor(getAudio, { volume = 1, club = false } = {}) {
     this.getAudio = getAudio;
+    this.volume = volume; this.club = club;
     this.ctx = null;
     this.roar = 0;        // how much the roar's up: 0 to 1, eased toward `want`
     this.want = 0;
@@ -75,6 +96,7 @@ export class StadiumSound {
     const hs = ctx.createBufferSource(); hs.buffer = this.loud.s.buffer; hs.loop = true; hs.loopStart = 1.3;
     hs.connect(hailFilter).connect(this.hailGain).connect(this.out); hs.start();
     this.hailSource = hs;
+    if (this.club) this.beat = loop(clubBuffer(ctx), 0.9);
     log('[game day] the crowd\'s sound is on');
   }
 
@@ -89,7 +111,7 @@ export class StadiumSound {
     this.roarFor = Math.max(0, this.roarFor - dt); this.groanFor = Math.max(0, this.groanFor - dt);
     this.want = this.roarFor > 0 ? 1 : this.groanFor > 0 ? 0.35 : defense ? 0.4 : 0.12;
     this.roar += (this.want - this.roar) * Math.min(1, dt * (this.want > this.roar ? 3 : 0.8));
-    const level = !on || !where ? 0 : where === 'seat' ? 1.1 : 0.4;
+    const level = (!on || !where ? 0 : where === 'seat' ? 1.1 : 0.4) * this.volume;
     this.out.gain.setTargetAtTime(level, now, 0.4);
     this.muffle.frequency.setTargetAtTime(where === 'seat' ? 9000 : 900, now, 0.3);
     this.murmur.g.gain.setTargetAtTime(0.55 + this.roar * 0.3, now, 0.1);
@@ -140,7 +162,7 @@ export class StadiumSound {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     this.out.gain.setTargetAtTime(0, now, 0.2);
-    const parts = [this.murmur.s, this.loud.s, this.hailSource];
+    const parts = [this.murmur.s, this.loud.s, this.hailSource, ...(this.beat ? [this.beat.s] : [])];
     setTimeout(() => { for (const s of parts) { try { s.stop(); } catch { /* stopped */ } s.disconnect(); } this.out.disconnect(); this.muffle.disconnect(); }, 1500);
     this.ctx = null;
   }

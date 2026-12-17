@@ -2953,7 +2953,7 @@ async function initApp() {
   mapSystem.workSites = (roadWork?.closures || []).map((e) => ({ x: e.sx + e.dx * e.len / 2, z: e.sz + e.dz * e.len / 2 }));
 
   // Game Day, a football Saturday played as a quest (game-day.js)
-  gameDay = new GameDay({ scene, cm: controllerManager, cameraSystem, mapSystem, audio: () => audioSystem, notice: (t, secs) => showNotice(t, secs),
+  gameDay = new GameDay({ scene, cm: controllerManager, cameraSystem, mapSystem, audio: () => audioSystem, offence: (kind, detail) => trafficSystem.offence?.(kind, detail), notice: (t, secs) => showNotice(t, secs),
     teleport: (x, z, h) => teleportTo(x, z, h, 0), season: lendSeason, closePopovers: () => closePopovers(),
     selectMode: (m) => { if (golf.active) golf.quit(); if (fishing.active) fishing.quit(); selectMode(m); }, selectTime: (t) => selectTime(t),
     onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });

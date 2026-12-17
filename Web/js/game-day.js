@@ -41,10 +41,13 @@ const ROOMS = {
   deli: { name: 'Zingerman\'s Deli', ...DELI, w: 12, d: 14, tall: 3.6, wall: 0x8e3f2c, floor: 0x6b4a30, trim: 0x2d5a3d, frames: 0, tvs: 0 }
 };
 const BARS = {
-  jug: { name: 'The Brown Jug', ...out(1161.7, 525.6, -179), w: 11, d: 13, tall: 3.4, wall: 0x5d3a22, floor: 0x3b2a1e, trim: 0xd9b45a, frames: 22, tvs: 2 },
-  charleys: { name: 'Good Time Charley\'s', ...out(1119.3, 527.6, 134), w: 15, d: 14, tall: 3.8, wall: 0x2f4034, floor: 0x55402c, trim: 0xffcb05, frames: 6, tvs: 5 },
-  ricks: { name: 'Rick\'s American Cafe', ...out(1147.6, 576.9, -89), w: 13, d: 15, tall: 2.7, wall: 0x3a3544, floor: 0x35323a, trim: 0x7b2fd0, frames: 3, tvs: 2 },
-  garage: { name: 'The Garage Bar', ...out(1127.7, 617.4, 91), w: 14, d: 11, tall: 3.2, wall: 0x6b6f73, floor: 0x85817a, trim: 0xd0552c, frames: 0, tvs: 2, open: true }
+  // (the Jug: wood booths and walls hung with Michigan's past; Charley's: one big floor of a sports bar, TVs on every
+  // wall; Rick's: a dark basement down the stairs, its dance floor and DJ; the Garage Bar: an open-air yard under
+  // string lights, its bar under a rolled-up garage door)
+  jug: { name: 'The Brown Jug', ...out(1161.7, 525.6, -179), w: 12, d: 16, tall: 3.3, wall: 0x4a2e1c, floor: 0x3a2a1e, trim: 0xd9b45a, frames: 0, tvs: 0 },
+  charleys: { name: 'Good Time Charley\'s', ...out(1119.3, 527.6, 134), w: 18, d: 16, tall: 3.6, wall: 0x24352b, floor: 0x5a422c, trim: 0xffcb05, frames: 0, tvs: 0 },
+  ricks: { name: 'Rick\'s American Cafe', ...out(1147.6, 576.9, -89), w: 16, d: 16, tall: 2.6, wall: 0x16141b, floor: 0x1d1b22, trim: 0x7b2fd0, frames: 0, tvs: 0 },
+  garage: { name: 'The Garage Bar', ...out(1127.7, 617.4, 91), w: 18, d: 15, tall: 5, wall: 0x7b4a3a, floor: 0x8a8680, trim: 0x5a5f66, frames: 0, tvs: 0, open: true }
 };
 const STAND = { hip: [0, 0.95, 0], shoulder: [0, 1.45, 0], hand: [0.27, 0.86, 0.08], foot: [0.13, 0.07, 0], standing: true };
 const CHEER = { hip: [0, 0.95, 0], shoulder: [0, 1.45, -0.02], hand: [0.3, 1.92, 0.12], foot: [0.16, 0.07, 0], standing: true };
@@ -359,20 +362,10 @@ export class GameDay {
     const spots = [], people = [];
     const room = this.room = { id, at, from: back, y, ox: at.x, oz: at.z };
     const exit = { x: at.x, z: at.z + hd - 0.6, r: 1.7, words: id === 'home' ? 'Walk out' : 'Leave', go: () => this.walkOut() };
-    const kit = { add, glass, signs, spots, people, at, hw, hd };
+    const kit = { add, glass, signs, spots, people, at, hw, hd, tvs: [] };
     if (id === 'home') this.furnishHome(kit);
     else if (id === 'deli') this.furnishDeli(kit);
-    else {
-      // the bar along the far wall, its shelf and stools
-      add(at.w * 0.7, 1.05, 0.7, 0, 0, -hd + 2, 0x4a2f1c, true);
-      add(at.w * 0.72, 0.06, 0.85, 0, 1.05, -hd + 2, 0x7a4c2a);
-      for (let i = 0; i < 12; i++) add(0.1, 0.32, 0.1, -at.w * 0.3 + i * at.w * 0.055, 1.6, -hd + 0.2, [0x9c4a1a, 0x2f6f3a, 0xc9a94a, 0x8a1f2a][i % 4]);
-      for (let i = -2; i <= 2; i++) add(0.35, 0.72, 0.35, i * at.w * 0.13, 0, -hd + 3, 0x22242a, true);
-      for (const s of [-1, 1]) for (const z of [-0.5, 2.8]) add(1.1, 0.95, 1.1, s * (hw - 1.8), 0, z, 0x6a4528, true);
-      spots.push({ x: at.x, z: at.z - hd + 3.2, r: 2.2, words: 'Order at the bar', go: () => this.order() });
-      people.push([0, -hd + 1.1, 0, 'Bartender']);
-      for (let i = 0; i < 11; i++) people.push([(i % 2 ? 1 : -1) * (1.5 + (i * 1.37) % (hw - 2.6)), -hd + 3.9 + (i * 1.9) % (at.d - 6.2), Math.PI, '']);
-    }
+    else this.furnishBar(kit, id);
     const mesh = new THREE.Mesh(boxes(L), this.indoor);
     room.group = new THREE.Group();
     room.group.position.set(at.x, y, at.z);
@@ -384,12 +377,11 @@ export class GameDay {
       m.rotation.y = turn;
       room.group.add(m);
     }
-    // the televisions, over the bar and along the sides
-    for (let i = 0; i < at.tvs; i++) {
+    // the televisions with the game on (furnishBar's `tvs`: [x, y, z, turn])
+    for (const [x, yy, z, turn] of kit.tvs) {
       const tv = new THREE.Mesh(this.tvGeo ??= new THREE.PlaneGeometry(1.9, 0.95), this.tvMaterial());
-      const side = i < 1 || (i < 3 && at.tvs > 2);
-      if (side) tv.position.set(i === 0 ? 0 : i === 1 ? -at.w * 0.3 : at.w * 0.3, Math.min(2.35, at.tall - 0.6), -hd + 0.12);
-      else { const s = i % 2 ? 1 : -1; tv.position.set(s * (hw - 0.12), Math.min(2.3, at.tall - 0.6), 0.5); tv.rotation.y = -s * Math.PI / 2; }
+      tv.position.set(x, yy, z);
+      tv.rotation.y = turn;
       tv.userData.shared = true;
       room.group.add(tv);
     }
@@ -405,9 +397,10 @@ export class GameDay {
         pushOut(pos, solid, at.x, at.z, m);
       }
     };
-    this.npcs = people.map(([x, z, h, name, line, sitting], i) => {
+    this.npcs = people.map(([x, z, h, name, line, sitting, dance], i) => {
       const n = this.person3(at.x + x, at.z + z, h, name, line ?? '', i + 40, y);
       if (sitting) n.pose = this.npcSit();
+      if (dance) n.dance = true;
       if (name && line) spots.push({ x: n.x, z: n.z, r: 1.9, words: `Talk to ${name}`, go: () => this.chat(n) });
       return n;
     });
@@ -502,6 +495,131 @@ export class GameDay {
     people.push([4.1, hd - 2, -Math.PI / 2, '', '', true], [-4.3, hd - 2, Math.PI / 2, '', '', true]);
   }
 
+  // The bars of South U, each as it is (BARS)
+  furnishBar(kit, id) {
+    const { add, signs, spots, people, tvs, at, hw, hd } = kit;
+    const bar = (x, z, h = 0) => { spots.push({ x: at.x + x, z: at.z + z, r: 2.4, words: 'Order at the bar', go: () => this.order() }); people.push([x, z, h, 'Bartender']); };
+    const stools = (x0, x1, z, c = 0x22242a) => { for (let x = x0; x <= x1 + 0.01; x += 0.9) { add(0.36, 0.7, 0.36, x, 0, z, c); add(0.42, 0.06, 0.42, x, 0.7, z, 0x7a2a2a); } };
+    const crowd = (n, x0, x1, z0, z1, face, seed = 1, dance = false) => {
+      for (let i = 0; i < n; i++) {
+        const u = ((i * 0.618 + seed * 0.37) % 1), v = ((i * 0.381 + seed * 0.73) % 1);
+        people.push([x0 + (x1 - x0) * u, z0 + (z1 - z0) * v, face + (v - 0.5) * 1.2, '', '', false, dance]);
+      }
+    };
+    const P = Math.PI, HP = Math.PI / 2;
+    if (id === 'jug') {
+      // the bar down the right wall, its back shelf and bottles, stools
+      add(0.75, 1.05, 9, hw - 1.7, 0, -1.5, 0x4a2f1c, true); add(0.9, 0.06, 9.1, hw - 1.7, 1.05, -1.5, 0x7a4c2a);
+      add(0.4, 1.9, 9, hw - 0.2, 0, -1.5, 0x3a2416, true);
+      for (let i = 0; i < 26; i++) add(0.1, 0.3, 0.1, hw - 0.2, 1.95 + (i % 2) * 0.01, -5.6 + i * 0.33, [0x9c4a1a, 0x2f6f3a, 0xc9a94a, 0x8a1f2a, 0xe6dcc4][i % 5]);
+      for (let z = -5.5; z <= 2.5; z += 0.95) { add(0.36, 0.7, 0.36, hw - 2.6, 0, z, 0x2a1c12); add(0.42, 0.06, 0.42, hw - 2.6, 0.7, z, 0x6a2a1e); }
+      bar(hw - 1.1, -1.5, -HP);
+      tvs.push([hw - 0.06, 2.55, -4.2, -HP], [hw - 0.06, 2.55, 1.2, -HP], [0, 2.4, -hd + 0.06, 0]);
+      // the booths down the left wall: high-backed benches, a table between, a pizza on most
+      for (let k = 0; k < 6; k++) {
+        const z = -hd + 1.6 + k * 2.3;
+        for (const dz of [-0.8, 0.8]) { add(1.7, 0.45, 0.5, -hw + 0.95, 0, z + dz, 0x5a3a24, true); add(1.7, 1.25, 0.12, -hw + 0.95, 0, z + dz + Math.sign(dz) * 0.3, 0x3f2716); }
+        add(1.5, 0.75, 0.8, -hw + 0.95, 0, z, 0x6e4a2c, true);
+        if (k % 3 !== 2) add(0.42, 0.03, 0.42, -hw + 0.95, 0.75, z, 0xd8a24a);
+        people.push([-hw + 0.75, z - 0.75, 0, '', '', true], [-hw + 1.25, z + 0.75, P, '', '', true]);
+      }
+      // the tables in the middle
+      for (const [x, z] of [[-0.8, -3.5], [-0.8, 0.5], [1.2, 4]]) {
+        add(0.9, 0.75, 0.9, x, 0, z, 0x6e4a2c, true);
+        for (const [dx, dz, h] of [[-0.75, 0, HP], [0.75, 0, -HP]]) { add(0.42, 0.45, 0.42, x + dx, 0, z + dz, 0x3a2416); people.push([x + dx, z + dz, h, '', '', true]); }
+      }
+      // and Michigan's past, all over its walls: team photos, framed jerseys, pennants, old programs
+      const R = (k) => ((Math.sin(k * 91.7) * 43758.5) % 1 + 1) % 1;
+      for (let k = 0; k < 70; k++) {
+        const wall = k % 3, w = 0.35 + R(k) * 0.4, h = 0.3 + R(k + 7) * 0.35, y = 1.55 + R(k + 3) * (at.tall - 2.1 - h);
+        const pic = [0xd8cfb4, 0xb9ad8e, 0x8f8778, 0x2a2f3a, 0xc9bfa5][k % 5];
+        if (wall === 0) { const z = -hd + 0.6 + R(k + 11) * (at.d - 1.6); add(0.04, h + 0.08, w + 0.08, -hw + 0.03, y - 0.04, z, 0x1d140c); add(0.05, h, w, -hw + 0.04, y, z, pic); }
+        else if (wall === 1) { const x = -hw + 0.6 + R(k + 13) * (at.w - 1.2); add(w + 0.08, h + 0.08, 0.04, x, y - 0.04, -hd + 0.03, 0x1d140c); add(w, h, 0.05, x, y, -hd + 0.04, pic); }
+        else { const z = hd - 0.8 - R(k + 17) * 3.5; add(0.04, h + 0.08, w + 0.08, hw - 0.03, y - 0.04, z, 0x1d140c); add(0.05, h, w, hw - 0.04, y, z, pic); }
+      }
+      for (const [num, z] of [['98', -5.5], ['21', -1.2], ['2', 3.2]]) signs.push([[num], 0.55, 0.62, -hw + 0.07, 2.55, z, HP, { bg: '#00274c', fg: '#ffcb05', font: '900' }]);
+      for (let k = 0; k < 5; k++) add(0.03, 0.32, 0.9, -hw + 0.05, at.tall - 0.45, -hd + 2 + k * 2.6, k % 2 ? MAIZE : BLUE);
+      signs.push([['THE BROWN JUG'], 3.4, 0.6, 1.8, at.tall - 0.45, -hd + 0.06, 0, { bg: '#3a2416', fg: '#d9b45a', font: '800' }]);
+      people.push([hw - 2.6, -3.6, HP, 'Walt', 'I\'ve been coming to the Jug since 1979. See the photo over the third booth? That\'s my class in the student section.', true]);
+      people.push([0.4, 2, -2.2, 'Kim', 'Best pizza on South U. Don\'t tell Pizza House I said that.']);
+      crowd(6, -1.5, 2.2, -6, 6.5, P, 3);
+    } else if (id === 'charleys') {
+      // the long bar across the back, its shelves, stools; TVs over it and down both walls
+      add(11, 1.05, 0.8, 0, 0, -hd + 2.2, 0x3b2a1e, true); add(11.2, 0.06, 0.95, 0, 1.05, -hd + 2.2, 0x6b4a30);
+      add(11, 2, 0.45, 0, 0, -hd + 0.3, 0x2b1f16, true);
+      for (let i = 0; i < 30; i++) add(0.1, 0.3, 0.1, -5.2 + i * 0.36, 2.02, -hd + 0.3, [0x9c4a1a, 0x2f6f3a, 0xc9a94a, 0x8a1f2a, 0xe6dcc4][i % 5]);
+      stools(-5, 5, -hd + 3);
+      bar(0, -hd + 1.3);
+      for (const x of [-4.5, -1.5, 1.5, 4.5]) tvs.push([x, 2.65, -hd + 0.06, 0]);
+      for (const z of [-3.5, 0.5, 4.5]) { tvs.push([-hw + 0.06, 2.4, z, HP]); tvs.push([hw - 0.06, 2.4, z, -HP]); }
+      // high-tops in rows, their stools, everyone watching
+      for (const x of [-5.5, -2, 1.5, 5]) for (const z of [-1.5, 2, 5.2]) {
+        add(0.7, 1.05, 0.7, x, 0, z, 0x2a2d33, true); add(0.85, 0.05, 0.85, x, 1.05, z, 0x6b4a30);
+        people.push([x - 0.7, z + 0.3, -0.4, '', ''], [x + 0.7, z + 0.2, 0.4, '', '']);
+      }
+      // booths down the right wall, the beer signs' glow, the banners
+      for (let k = 0; k < 4; k++) { const z = -3 + k * 2.4; add(1.6, 0.75, 0.8, hw - 1, 0, z, 0x6b4a30, true); add(1.8, 1.1, 0.2, hw - 1, 0, z - 0.75, 0x7a1f24, true); add(1.8, 1.1, 0.2, hw - 1, 0, z + 0.75, 0x7a1f24, true); }
+      signs.push([['COLD BEER'], 1.8, 0.45, -hw + 0.07, 1.6, -5.6, HP, { bg: '#111', fg: '#ff4f6a', font: '800' }]);
+      signs.push([['OPEN'], 1, 0.4, hw - 0.07, 1.6, 6.4, -HP, { bg: '#111', fg: '#4fd2ff', font: '800' }]);
+      signs.push([['GO BLUE'], 3, 0.7, -5, at.tall - 0.5, hd - 0.07, P, { bg: '#00274c', fg: '#ffcb05', font: '900' }]);
+      signs.push([['GOOD TIME CHARLEY\'S'], 4.4, 0.55, 0, at.tall - 0.32, -hd + 0.06, 0, { bg: '#24352b', fg: '#ffcb05', font: '800' }]);
+      people.push([-3, -hd + 3.6, P, 'Nick', 'Twelve TVs and every one of them on Michigan. That\'s why we come here.']);
+      people.push([2.5, 0.2, -2.6, 'Tess', 'Nachos are on the way. Pull up a stool!']);
+      crowd(8, -4, 4, -4, 6, P, 5);
+    } else if (id === 'ricks') {
+      // a basement: low and dark, pipes along the ceiling, the stairs down from the street by the door
+      for (const x of [-4, 0.5, 5]) add(0.18, 0.18, at.d, x, at.tall - 0.25, 0, 0x2e2c33);
+      for (let k = 0; k < 8; k++) add(1.4, 0.2, 0.32, 4.8, 0.25 * k, hd - 0.2 - k * 0.32, 0x2a2730, true);
+      add(0.08, at.tall, 2.7, 4.05, 0, hd - 1.3, 0x221f28, true);
+      // the bar down the left wall, lit purple from under its rail
+      add(0.8, 1.05, 10, -hw + 1.6, 0, -1.5, 0x221e28, true); add(0.95, 0.06, 10.1, -hw + 1.6, 1.05, -1.5, 0x3a3444);
+      add(0.04, 0.05, 10, -hw + 2.03, 0.95, -1.5, 0xb04dff);
+      add(0.4, 1.9, 10, -hw + 0.2, 0, -1.5, 0x1a1720, true);
+      for (let i = 0; i < 26; i++) add(0.1, 0.3, 0.1, -hw + 0.2, 1.95, -6.2 + i * 0.37, [0x4fd2ff, 0xb04dff, 0xff4fb0, 0xffcb05][i % 4]);
+      bar(-hw + 1, -1.5, HP);
+      tvs.push([-hw + 0.06, 1.95, 3.6, HP], [hw - 0.06, 1.95, -4, -HP]);
+      // the dance floor, its squares lit in turn (bright, all colours), the lights over it and the DJ at the back
+      const T = [0xb04dff, 0x4fd2ff, 0xff4fb0, 0xffcb05, 0x2bd96b];
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) add(1.15, 0.03, 1.15, 0.8 + (i - 2.5) * 1.2, 0, -1 + (j - 2.5) * 1.2, T[(i * 3 + j * 2) % 5]);
+      for (let i = 0; i < 6; i++) add(0.3, 0.12, 0.3, 0.8 + (i - 2.5) * 1.3, at.tall - 0.4, -1 + (i % 2 ? 1.5 : -1.5), T[i % 5]);
+      add(0.45, 0.45, 0.45, 0.8, at.tall - 0.7, -1, 0xd8dde3);
+      add(3, 1.1, 1, 0.8, 0, -hd + 1.2, 0x111014, true); add(3.1, 0.05, 1.05, 0.8, 1.1, -hd + 1.2, 0xb04dff);
+      signs.push([['RICK\'S'], 2.4, 0.7, 0.8, 1.95, -hd + 0.07, 0, { bg: '#0b0a0e', fg: '#ff4fb0', font: '900' }]);
+      people.push([0.8, -hd + 0.6, 0, 'DJ', 'This one goes out to everybody who stayed for the fourth quarter!']);
+      people.push([-hw + 2.7, 1.5, -HP, 'Jake', 'Rick\'s on a game day. You\'ll lose your friends, find new ones, and lose them too.']);
+      crowd(26, -2.2, 3.8, -4.4, 2.4, 0, 7, true);
+      crowd(6, -hw + 2.6, -hw + 3.4, -5.5, 3, -HP, 2);
+    } else {
+      // the yard, open to the sky between the buildings' brick walls; the garage door rolled up on the bar at the back
+      add(10, 0.6, 0.7, 0, at.tall - 1.2, -hd + 0.55, 0x9aa0a6); for (let k = 0; k < 4; k++) add(10, 0.05, 0.72, 0, at.tall - 1.25 - k * 0.14, -hd + 0.55, 0x7d838a);
+      add(0.4, at.tall, 0.6, -5.2, 0, -hd + 0.4, 0x5a5f66, true); add(0.4, at.tall, 0.6, 5.2, 0, -hd + 0.4, 0x5a5f66, true);
+      add(9.6, 1.05, 0.8, 0, 0, -hd + 1.6, 0x3b2a1e, true); add(9.8, 0.06, 0.95, 0, 1.05, -hd + 1.6, 0x6b4a30);
+      for (let i = 0; i < 24; i++) add(0.1, 0.3, 0.1, -4.4 + i * 0.38, 1.6, -hd + 0.15, [0x9c4a1a, 0x2f6f3a, 0xc9a94a, 0x8a1f2a][i % 4]);
+      bar(0, -hd + 0.8);
+      add(9.6, 0.05, 0.32, 0, 1.55, -hd + 0.15, 0x6b4a30);
+      signs.push([['THE GARAGE BAR'], 4.2, 0.6, 0, at.tall - 0.4, -hd + 0.9, 0, { bg: '#2a2d33', fg: '#f2a34a', font: '800' }]);
+      tvs.push([-hw + 0.08, 2.6, -2, HP], [hw - 0.08, 2.6, -2, -HP], [-hw + 0.08, 2.6, 3, HP]);
+      // string lights across the yard, warm bulbs on their wires
+      for (let k = 0; k < 5; k++) {
+        const z = -hd + 3 + k * 2.4;
+        add(at.w - 0.4, 0.02, 0.02, 0, 3.6 - (k % 2) * 0.15, z, 0x222222);
+        for (let x = -hw + 0.8; x < hw - 0.6; x += 0.7) add(0.09, 0.12, 0.09, x, 3.45 - Math.sin(((x + hw) / at.w) * Math.PI) * 0.35, z, 0xffe7a6);
+      }
+      // picnic tables and their benches, patio heaters, planters, a cornhole set by the side wall
+      for (const [x, z] of [[-5, -1.5], [-5, 2.5], [0, 1], [0, 4.8], [5, -1.5], [5, 2.5]]) {
+        add(1, 0.75, 2.2, x, 0, z, 0x8a6a48, true);
+        for (const dx of [-0.85, 0.85]) add(0.32, 0.45, 2.2, x + dx, 0, z, 0x7a5a3a);
+        people.push([x - 0.85, z - 0.5, HP, '', '', true], [x + 0.85, z + 0.4, -HP, '', '', true]);
+      }
+      for (const [x, z] of [[-2.6, -3.6], [2.6, 6]]) { add(0.12, 2.3, 0.12, x, 0, z, 0x8a9096, true); add(0.6, 0.35, 0.6, x, 2.3, z, 0x8a9096); }
+      for (const z of [-4, 6]) { add(0.8, 0.6, 0.8, hw - 0.6, 0, z, 0x5a4636, true); add(0.7, 0.6, 0.7, hw - 0.6, 0.6, z, 0x3f7a3a); }
+      add(0.62, 0.15, 1.2, hw - 1.2, 0, 1, BLUE); add(0.62, 0.15, 1.2, hw - 1.2, 0, 4, MAIZE);
+      people.push([2, -3.2, -2.4, 'Maddie', 'Best patio on South U. When the sun\'s out on a game day, there\'s nowhere better.']);
+      people.push([-2.5, 4, 1, 'Luis', 'I watched the whole second half from right here. Didn\'t move once.']);
+      crowd(10, -3, 3.5, -4.8, 6, P, 11);
+    }
+  }
+
   // A sign: lines of words on a board (`look`: its colours, font weight, `script` for chalk), as a plane facing +z
   sign(lines, w, h, look = {}) {
     const px = Math.min(1024, Math.round(220 * Math.max(w, h))), cw = Math.round(px * Math.min(1, w / h)), ch = Math.round(px * Math.min(1, h / w));
@@ -540,6 +658,7 @@ export class GameDay {
     if (!r) return;
     this.room = null;
     this.person.room = null;
+    this.barSound?.dispose(); this.barSound = null;
     r.group.removeFromParent();
     // (all but what every room shares: the TVs, the glass's material)
     r.group.traverse((o) => {
@@ -752,7 +871,8 @@ export class GameDay {
     const c = this.crowd, cam = this.cameraSystem.camera.position;
     c.begin();
     let shown = 0;
-    const cheering = this.room && this.room.id !== 'home' && this.s && this.s.t >= timeline(this.game).end && won(this.game);
+    // a bar's crowd celebrating: a win at the end, a Michigan score as it comes (cheerT)
+    const cheering = !!(this.room && BARS[this.room.id] && this.s && ((this.s.t >= timeline(this.game).end && won(this.game)) || this.cheerT > 0));
     for (const p of this.npcs) {
       const d = Math.hypot(cam.x - p.x, cam.z - p.z);
       if (d > 140) continue;
@@ -760,6 +880,12 @@ export class GameDay {
         this.root.position.set(p.x, p.y + Math.abs(Math.sin(this.clock * 6 + p.seed)) * 0.22, p.z);
         this.root.rotation.set(0, p.h, 0);
         p.rig.perch(this.root, CHEER);
+      } else if (p.dance) {
+        // (Rick's dance floor: bouncing, arms up on the beat, turning)
+        const k = this.clock * 4.2 + p.seed * 1.7;
+        this.root.position.set(p.x, p.y + Math.abs(Math.sin(k)) * 0.1, p.z);
+        this.root.rotation.set(0, p.h + Math.sin(this.clock * 0.6 + p.seed) * 0.8, 0);
+        p.rig.perch(this.root, Math.sin(k * 0.5) > 0.2 ? CHEER : STAND);
       } else if (p.pose) {
         this.root.position.set(p.x, p.y, p.z);
         this.root.rotation.set(0, p.h, 0);
@@ -878,9 +1004,42 @@ export class GameDay {
 
   enterBar(id) {
     this.enterRoom(id);
+    // the bar heard: its crowd (and Rick's beat), roaring with the bar at a Michigan score
+    this.barSound = new StadiumSound(() => this.audio?.(), { volume: id === 'garage' ? 0.45 : 0.6, club: id === 'ricks' });
     if (!this.s.bars.includes(id)) this.s.bars.push(id);
     this.keep();
-    if (this.s.t >= timeline(this.game).end) this.notice(won(this.game) ? 'The whole bar is celebrating!' : 'It\'s quiet in here.', 3);
+    if (this.s.t >= timeline(this.game).end) {
+      this.notice(won(this.game) ? 'The whole bar is celebrating!' : 'It\'s quiet in here.', 3);
+      if (won(this.game)) { this.cheerT = 8; this.confetti(); }
+    }
+  }
+
+  // maize and blue confetti over a bar's crowd at a win, falling for a while (made in the room: gone with it)
+  confetti() {
+    const r = this.room;
+    if (!r || r.confetti) return;
+    const n = 260, mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.07, 0.05), new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, fog: false }), n);
+    const c = new THREE.Color(), bits = [];
+    for (let i = 0; i < n; i++) {
+      mesh.setColorAt(i, c.set(i % 3 ? MAIZE : i % 2 ? BLUE : 0xffffff));
+      bits.push({ x: (Math.random() - 0.5) * (r.at.w - 1), y: Math.random() * r.at.tall, z: (Math.random() - 0.5) * (r.at.d - 1), v: 0.5 + Math.random() * 0.6, s: Math.random() * 6 });
+    }
+    mesh.frustumCulled = false;
+    r.group.add(mesh);
+    r.confetti = { mesh, bits, t: 0, m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), p: new THREE.Vector3(), one: new THREE.Vector3(1, 1, 1) };
+  }
+  confettiFrame(dt) {
+    const k = this.room?.confetti;
+    if (!k) return;
+    k.t += dt;
+    const top = Math.min(3.2, this.room.at.tall - 0.1), stop = k.t > 14;
+    k.bits.forEach((b, i) => {
+      b.y -= b.v * dt; b.s += dt * 3;
+      if (b.y < 0.02) b.y = stop ? 0.02 : top;
+      k.e.set(b.s, b.s * 0.7, 0);
+      k.mesh.setMatrixAt(i, k.m.compose(k.p.set(b.x + Math.sin(b.s) * 0.1, b.y, b.z), k.q.setFromEuler(k.e), k.one));
+    });
+    k.mesh.instanceMatrix.needsUpdate = true;
   }
 
   order() {
@@ -1049,7 +1208,7 @@ export class GameDay {
       if (watching) this.callScore(st, points - this.points, us);
     }
     this.points = points;
-    if (st.over && inBar && !this.over) { this.over = true; this.say(); this.notice(won(g) ? 'MICHIGAN WINS! The bar erupts!' : 'That\'s the game.', 4); }
+    if (st.over && inBar && !this.over) { this.over = true; this.say(); if (won(g)) { this.cheerT = 10; this.confetti(); } else this.barSound?.groan(4); this.notice(won(g) ? 'MICHIGAN WINS! The bar erupts!' : 'That\'s the game.', 4); }
     if (!st.over) this.over = false;
     if (watching && !this.talk && s.t < end) this.beatFrame(dt, press);
     if ((this.keepIn = (this.keepIn ?? 10) - dt) < 0) { this.keepIn = 10; this.keep(); }
@@ -1147,6 +1306,19 @@ export class GameDay {
       this.leaveRoom(true);
       if (s.step === 'home') this.go('deli'); else if (s.step === 'done') { this.quit(); return; } else this.go(s.step);
     }
+    // driving after a drink (s.drinks): a warning at the wheel, and once they're under way the police are after them
+    // (traffic.js and wanted.js, 'owi': stars, a pursuit, and the citation if they pull over). Out of the car, it's
+    // a new drive
+    if (s.drinks > 0 && cm.activeMode === 'car') {
+      if (!this.warned) { this.warned = true; this.notice('You\'ve been drinking. Drive now and the police will come after you.', 4); }
+      this.drove = Math.abs(cm.entities.car.speed || 0) > 3 ? (this.drove ?? 0) + dt : this.drove ?? 0;
+      if (this.drove > 2.5 && !this.reported) {
+        this.reported = true;
+        this.offence?.('owi', `${s.drinks} drink${s.drinks === 1 ? '' : 's'} at Game Day`);
+        this.notice('AAPD spotted you driving after drinking. Pull over!', 4);
+        log(`[game day] driving after ${s.drinks} drink${s.drinks === 1 ? '' : 's'}: the police are after the player`);
+      }
+    } else if (cm.activeMode === 'person') { this.warned = this.reported = false; this.drove = 0; }
     const held = this.talk || this.corn || s.step === 'watch';
     // pulled away from what they were doing (a fall, another way of getting about, a teleport)
     if (held && !this.onFoot) { this.talk && this.closeTalk(); this.corn = null; this.letGo(); if (s.step === 'watch') s.step = 'seat'; }
@@ -1179,9 +1351,11 @@ export class GameDay {
     this.gameFrame(dt, press);
     if (!this.s) return;
     if (this.band) this.bandFrame(dt);
+    this.cheerT = Math.max(0, (this.cheerT ?? 0) - dt);
+    this.confettiFrame(dt);
+    if (this.barSound) { if (this.cheerT > 0) this.barSound.cheer(1); this.barSound.update(dt, 'seat', false); }
     if (this.fans && s.step === 'bars') this.fill();
     if (this.fans) {
-      this.cheerT = Math.max(0, (this.cheerT ?? 0) - dt);
       this.fans.update(dt, elapsed, this.cheerT > 0 ? 1 : 0.06);
       // football on the field while the clock runs (not before kickoff, at halftime or after the final whistle)
       const end = timeline(this.game).end;
