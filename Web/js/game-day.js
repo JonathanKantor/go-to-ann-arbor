@@ -163,9 +163,10 @@ export class GameDay {
     log(`[game day] ${step}`);
   }
 
-  // the Big House's crowd (game-day-crowd.js), there from the march to the gate until the player's gone from it
+  // the Big House's crowd (game-day-crowd.js), there from the march to the gate until the player's gone from it, or
+  // (left at the half for the bars) until the game's over: the stands stay full for the second half
   fill() {
-    const there = ['gate', 'seat', 'watch'].includes(this.s?.step);
+    const s = this.s, there = ['gate', 'seat', 'watch'].includes(s?.step) || (s?.step === 'bars' && s.t < timeline(this.game).end);
     if (there && !this.fans) {
       const t = performance.now();
       this.fans = new StadiumCrowd({ seatAt: (x, z) => this.cm.getGroundHeight(x, z, 'person'), away: AWAY[this.s.id],
@@ -211,7 +212,7 @@ export class GameDay {
   }
   drawBoards(st) {
     const b = this.boards, g = this.game, s = this.s;
-    const label = s.step !== 'watch' ? `Kickoff ${g.at}` : s.t === HALF ? 'Halftime' : st.label;
+    const label = s.step !== 'watch' && s.step !== 'bars' ? `Kickoff ${g.at}` : s.t === HALF ? 'Halftime' : st.label;
     const key = `${st.us}|${st.them}|${label}|${st.last?.what ?? ''}`;
     if (!b || b.shown === key) return;
     b.shown = key;
@@ -229,7 +230,7 @@ export class GameDay {
     c.fillStyle = '#ffffff'; c.fillText(String(st.them), 922, 200);
     c.font = '700 54px "Helvetica Neue", Helvetica, Arial, sans-serif';
     c.fillStyle = '#ffffff'; c.fillText(label, 620, 325, 1180);
-    if (st.last && s.step === 'watch') { c.font = '500 30px "Helvetica Neue", Helvetica, Arial, sans-serif'; c.fillStyle = '#c9d3df'; c.fillText(st.last.what, 620, 375, 1180); }
+    if (st.last && (s.step === 'watch' || s.step === 'bars')) { c.font = '500 30px "Helvetica Neue", Helvetica, Arial, sans-serif'; c.fillStyle = '#c9d3df'; c.fillText(st.last.what, 620, 375, 1180); }
     b.texture.needsUpdate = true;
   }
 
@@ -1178,12 +1179,13 @@ export class GameDay {
     this.gameFrame(dt, press);
     if (!this.s) return;
     if (this.band) this.bandFrame(dt);
+    if (this.fans && s.step === 'bars') this.fill();
     if (this.fans) {
       this.cheerT = Math.max(0, (this.cheerT ?? 0) - dt);
       this.fans.update(dt, elapsed, this.cheerT > 0 ? 1 : 0.06);
       // football on the field while the clock runs (not before kickoff, at halftime or after the final whistle)
       const end = timeline(this.game).end;
-      this.players.update(dt, elapsed, s.step === 'watch' && !this.talk && s.t > 0 && s.t < end);
+      this.players.update(dt, elapsed, (s.step === 'watch' || s.step === 'bars') && !this.talk && s.t > 0 && s.t < end);
       // the crowd heard from the stands, or muffled from outside the walls; louder on defense
       const inBowl = carSurface(p.position.x, p.position.z) !== null;
       this.stadium.update(dt, inBowl ? 'seat' : s.step === 'gate' ? 'near' : null, s.step === 'watch' && !this.players.mich && s.t < end);
